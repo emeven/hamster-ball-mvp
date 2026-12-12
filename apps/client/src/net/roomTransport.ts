@@ -142,6 +142,7 @@ export class LocalCoopTransport implements RoomTransport {
 export interface OnlineTransportCallbacks {
   onLobbyChange?: (snapshot: RoomLobbySnapshot) => void;
   onRoleChange?: (role: PlayerRole) => void;
+  onRolesSwapped?: (newRole: PlayerRole) => void;
   onDisconnected?: (reason: string) => void;
 }
 
@@ -186,6 +187,9 @@ export class ColyseusRoomTransport implements RoomTransport {
     );
     this.ensureAheadChunks();
     this.bindRoomEvents();
+    if (this.room.state?.players?.size > 0) {
+      this.emitLobbySnapshot();
+    }
   }
 
   static async connectByRoomCode(
@@ -338,7 +342,7 @@ export class ColyseusRoomTransport implements RoomTransport {
   }
 
   disconnect(): void {
-    void this.room.leave();
+    void this.room.leave().catch(() => {});
   }
 
   private bindRoomEvents(): void {
@@ -350,15 +354,32 @@ export class ColyseusRoomTransport implements RoomTransport {
       }
     });
 
-    this.room.onMessage('match_countdown', (msg: { mapSeed: number }) => {
-      if (typeof msg?.mapSeed === 'number' && msg.mapSeed > 0) {
-        this.resetMapWithSeed(msg.mapSeed);
+    this.room.onMessage(
+      'match_countdown',
+      (msg: { mapSeed?: number; roles?: Record<string, PlayerRole> }) => {
+        this.phase = 'COUNTDOWN';
+        if (typeof msg?.mapSeed === 'number' && msg.mapSeed > 0) {
+          this.resetMapWithSeed(msg.mapSeed);
+        }
+        const myRole = msg?.roles?.[this.room.sessionId];
+        if ((myRole === 'A' || myRole === 'B') && myRole !== this.session.localRole) {
+          this.session.localRole = myRole;
+          this.callbacks.onRoleChange?.(myRole);
+        }
+        this.emitLobbySnapshot();
       }
-      this.emitLobbySnapshot();
-    });
+    );
 
-    this.room.onMessage('roles_swapped', () => {
-      this.emitLobbySnapshot();
+    this.room.onMessage('roles_swapped', (roles?: Record<string, PlayerRole>) => {
+      const myRole = roles?.[this.room.sessionId];
+      if (myRole === 'A' || myRole === 'B') {
+        if (myRole !== this.session.localRole) {
+          this.session.localRole = myRole;
+          this.callbacks.onRoleChange?.(myRole);
+        }
+        this.callbacks.onRolesSwapped?.(myRole);
+      }
+      this.emitLobbySnapshot(roles);
     });
 
     this.room.onMessage('match_started', () => {
@@ -411,25 +432,37 @@ export class ColyseusRoomTransport implements RoomTransport {
     });
   }
 
-  private emitLobbySnapshot(): void {
+  private emitLobbySnapshot(overrideRoles?: Record<string, PlayerRole>): void {
     const state = this.room.state;
     if (!state) return;
 
     const players: RoomPlayerView[] = [];
     state.players?.forEach?.((seat: any, key: string) => {
+      const roleFromOverride = overrideRoles?.[key];
+      const resolvedRole: PlayerRole =
+        roleFromOverride === 'A' || roleFromOverride === 'B'
+          ? roleFromOverride
+          : seat.role === 'B'
+            ? 'B'
+            : 'A';
       players.push({
         sessionId: key,
         nickname: seat.nickname,
-        role: seat.role === 'B' ? 'B' : 'A',
-        ready: Boolean(seat.ready),
+        role: resolvedRole,
+        ready: overrideRoles ? false : Boolean(seat.ready),
         connected: Boolean(seat.connected),
         isSelf: key === this.room.sessionId,
       });
     });
 
+    const effectivePhase: RoomPhase =
+      this.phase === 'RUNNING'
+        ? 'RUNNING'
+        : ((state.phase as RoomPhase) ?? this.phase ?? 'LOBBY');
+
     this.callbacks.onLobbyChange?.({
       roomCode: state.roomCode || this.session.roomCode,
-      phase: (state.phase as RoomPhase) ?? 'LOBBY',
+      phase: effectivePhase,
       countdownSec: Number(state.countdownSec ?? 0),
       pausedReason: String(state.pausedReason ?? ''),
       mapSeed: Number(state.mapSeed ?? this.session.mapSeed),

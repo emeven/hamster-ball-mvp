@@ -289,6 +289,85 @@ async function main(): Promise<void> {
       await c3.leave();
       return '旧房销毁后同房号 REUSE 复用成功（created=true）';
     });
+
+    // TC-NET-08: 互换角色后双方准备正常进入倒计时并开局，且互换后 A/B 操作权限生效
+    await runCase('TC-NET-08', '互换角色后双方准备正常开局与权限切换回归验证', async () => {
+      const r1 = await postEnter(httpUrl, 'SWAP8', '原A鼠');
+      const r2 = await postEnter(httpUrl, 'SWAP8', '原B鼠');
+      const c1 = await new Client(wsUrl).consumeSeatReservation<any>(r1.data.reservation);
+      const c2 = await new Client(wsUrl).consumeSeatReservation<any>(r2.data.reservation);
+      await sleep(150);
+
+      // 模拟一方先准备，另一方点互换角色（必须重置双方准备并互换 A/B）
+      c1.send('toggle_ready');
+      await sleep(80);
+      c2.send('swap_roles');
+      await sleep(120);
+
+      const s1AfterSwap = c1.state.players.get(c1.sessionId);
+      const s2AfterSwap = c2.state.players.get(c2.sessionId);
+      assert.equal(s1AfterSwap.role, 'B', '原 A 鼠互换后应变为 B');
+      assert.equal(s2AfterSwap.role, 'A', '原 B 鼠互换后应变为 A');
+      assert.equal(s1AfterSwap.ready, false, '互换后应清空原 A 准备态');
+      assert.equal(s2AfterSwap.ready, false, '互换后应清空原 B 准备态');
+
+      // 双方重新准备 -> 必须进入 COUNTDOWN 并顺利过渡到 RUNNING
+      c1.send('toggle_ready');
+      c2.send('toggle_ready');
+      for (let i = 0; i < 20 && c1.state?.phase !== 'COUNTDOWN'; i++) await sleep(50);
+      assert.equal(c1.state.phase, 'COUNTDOWN', '双方准备后应进入 COUNTDOWN');
+
+      for (let i = 0; i < 45 && c1.state?.phase !== 'RUNNING'; i++) await sleep(100);
+      assert.equal(c1.state.phase, 'RUNNING', '倒计时结束后应顺利进入 RUNNING');
+
+      // 验证互换后的操作权限：现在 c2 是 A（左右），c1 是 B（弹跳）
+      c2.send('input_a', { seq: 1, laneDelta: 1, dashPressed: false });
+      c1.send('input_b', { seq: 1, jumpPressed: true, jumpHeld: true, fastFallPressed: false });
+      await sleep(220);
+      assert.ok(c1.state.ball.z > 3, `开局后仓鼠球应前进，实际 z=${c1.state.ball.z}`);
+      assert.ok(c1.state.ball.x > 0.3, `互换后的新 A(c2) 右变道应生效，实际 x=${c1.state.ball.x}`);
+      assert.ok(c1.state.ball.y > 0.2, `互换后的新 B(c1) 弹跳应生效，实际 y=${c1.state.ball.y}`);
+
+      await c1.leave();
+      await c2.leave();
+      return `互换后双方准备顺利开局，新 A(x=${c1.state.ball.x.toFixed(2)}m) 与新 B(y=${c1.state.ball.y.toFixed(2)}m) 控球正常`;
+    });
+
+    // TC-NET-09: 倒计时期间有玩家离房应干净回退 LOBBY，再加入+互换+双方准备可正常开局
+    await runCase('TC-NET-09', '倒计时阶段离房回退大厅与重进互换开局恢复验证', async () => {
+      const r1 = await postEnter(httpUrl, 'CNTD9', '房主鼠');
+      const r2 = await postEnter(httpUrl, 'CNTD9', '搭档鼠');
+      const c1 = await new Client(wsUrl).consumeSeatReservation<any>(r1.data.reservation);
+      const c2 = await new Client(wsUrl).consumeSeatReservation<any>(r2.data.reservation);
+      await sleep(120);
+
+      c1.send('toggle_ready');
+      c2.send('toggle_ready');
+      for (let i = 0; i < 20 && c1.state?.phase !== 'COUNTDOWN'; i++) await sleep(50);
+      assert.equal(c1.state.phase, 'COUNTDOWN', '应先进入 COUNTDOWN');
+
+      await c2.leave();
+      for (let i = 0; i < 20 && c1.state?.phase !== 'LOBBY'; i++) await sleep(50);
+      assert.equal(c1.state.phase, 'LOBBY', '倒计时期间搭档离开后应立即回退 LOBBY');
+      assert.equal(c1.state.countdownSec, 0, '回退 LOBBY 后倒计时应归零');
+      assert.equal(c1.state.players.get(c1.sessionId).ready, false, '留存玩家准备态应重置为 false');
+
+      // 新搭档加入 -> 互换角色 -> 双方准备 -> 正常开局
+      const r3 = await postEnter(httpUrl, 'CNTD9', '新搭档');
+      assert.equal(r3.status, 200, '房间解锁后新搭档应可重新加入');
+      const c3 = await new Client(wsUrl).consumeSeatReservation<any>(r3.data.reservation);
+      await sleep(120);
+      c1.send('swap_roles');
+      await sleep(100);
+      c1.send('toggle_ready');
+      c3.send('toggle_ready');
+      for (let i = 0; i < 45 && c1.state?.phase !== 'RUNNING'; i++) await sleep(100);
+      assert.equal(c1.state.phase, 'RUNNING', '重进并互换角色后双方准备应正常开局');
+
+      await c1.leave();
+      await c3.leave();
+      return '倒计时离房回退 LOBBY、重进、互换角色并开局全链路正常';
+    });
   } finally {
     await server.close();
   }

@@ -41,6 +41,7 @@ export class HamsterRoom extends Room<{ state: HamsterRoomState }> {
   private simState!: SharedBallState;
   private activeChunks: ActiveChunk[] = [];
   private simAccumulator = 0;
+  private countdownRemaining = 0;
   private phaseBeforePause: 'COUNTDOWN' | 'RUNNING' = 'RUNNING';
   private msgRateBuckets = new Map<string, { windowStartMs: number; count: number }>();
 
@@ -100,6 +101,9 @@ export class HamsterRoom extends Room<{ state: HamsterRoomState }> {
     seat.connected = true;
 
     this.state.players.set(client.sessionId, seat);
+    console.log(
+      `[HamsterRoom:${this.roomId}] join ${client.sessionId} role=${role} total=${this.state.players.size}`
+    );
 
     // 告知客户端其分配到的角色与房间号
     client.send('seat_assigned', {
@@ -153,11 +157,16 @@ export class HamsterRoom extends Room<{ state: HamsterRoomState }> {
       for (const other of this.state.players.values()) {
         other.ready = false;
       }
-      if (this.state.phase === 'PAUSED') {
+      if (this.state.phase === 'PAUSED' || this.state.phase === 'COUNTDOWN') {
         this.state.phase = 'LOBBY';
+        this.countdownRemaining = 0;
+        this.state.countdownSec = 0;
         this.state.pausedReason = '';
       }
     }
+    console.log(
+      `[HamsterRoom:${this.roomId}] leave ${client.sessionId} code=${code ?? 'none'} phase=${this.state.phase} remaining=${this.state.players.size}`
+    );
   }
 
   async onDispose(): Promise<void> {
@@ -174,16 +183,31 @@ export class HamsterRoom extends Room<{ state: HamsterRoomState }> {
       if (!seat) return;
 
       seat.ready = !seat.ready;
+      console.log(
+        `[HamsterRoom:${this.roomId}] toggle_ready ${client.sessionId} role=${seat.role} ready=${seat.ready} phase=${this.state.phase}`
+      );
       this.tryStartCountdown();
     });
 
     // 2. 互换 A / B 仓鼠职责
-    this.onMessage('swap_roles', () => {
+    this.onMessage('swap_roles', (client) => {
       if (this.state.phase !== 'LOBBY' && this.state.phase !== 'FINISHED') return;
-      for (const seat of this.state.players.values()) {
-        seat.role = seat.role === 'A' ? 'B' : 'A';
+      const seats = Array.from(this.state.players.values());
+      if (seats.length === 2) {
+        const firstWasA = seats[0].role === 'A';
+        seats[0].role = firstWasA ? 'B' : 'A';
+        seats[1].role = firstWasA ? 'A' : 'B';
+      } else {
+        for (const seat of seats) {
+          seat.role = seat.role === 'A' ? 'B' : 'A';
+        }
+      }
+      for (const seat of seats) {
         seat.ready = false;
       }
+      console.log(
+        `[HamsterRoom:${this.roomId}] swap_roles by ${client.sessionId} roles=${JSON.stringify(this.getRoleMap())}`
+      );
       this.broadcast('roles_swapped', this.getRoleMap());
     });
 
@@ -255,14 +279,23 @@ export class HamsterRoom extends Room<{ state: HamsterRoomState }> {
     const seats = Array.from(this.state.players.values());
     if (seats.length !== 2) return;
     if (!seats.every((s) => s.connected && s.ready)) return;
+    // 防御性确保双人角色始终一 A 一 B，避免异常情况下角色重叠
+    if (seats[0].role === seats[1].role) {
+      seats[0].role = 'A';
+      seats[1].role = 'B';
+    }
 
     const newSeed = this.generateSeed();
     this.resetSimulation(newSeed);
     this.state.phase = 'COUNTDOWN';
+    this.countdownRemaining = COUNTDOWN_DURATION_SEC;
     this.state.countdownSec = COUNTDOWN_DURATION_SEC;
     this.state.pausedReason = '';
     void this.lock();
 
+    console.log(
+      `[HamsterRoom:${this.roomId}] start_countdown seed=${newSeed} roles=${JSON.stringify(this.getRoleMap())}`
+    );
     this.broadcast('match_countdown', {
       mapSeed: newSeed,
       countdownSec: COUNTDOWN_DURATION_SEC,
@@ -273,11 +306,21 @@ export class HamsterRoom extends Room<{ state: HamsterRoomState }> {
   private onSimulationTick(deltaMs: number): void {
     const dt = Math.min(0.05, deltaMs / 1000);
 
+    if (this.state.phase === 'LOBBY' || this.state.phase === 'FINISHED') {
+      const seats = Array.from(this.state.players.values());
+      if (seats.length === 2 && seats.every((s) => s.connected && s.ready)) {
+        this.tryStartCountdown();
+      }
+      return;
+    }
+
     if (this.state.phase === 'COUNTDOWN') {
-      this.state.countdownSec = Math.max(0, Number((this.state.countdownSec - dt).toFixed(2)));
-      if (this.state.countdownSec <= 0) {
+      this.countdownRemaining = Math.max(0, this.countdownRemaining - dt);
+      this.state.countdownSec = Number(this.countdownRemaining.toFixed(2));
+      if (this.countdownRemaining <= 0) {
         this.state.phase = 'RUNNING';
         this.simAccumulator = 0;
+        console.log(`[HamsterRoom:${this.roomId}] match_started seed=${this.state.mapSeed}`);
         this.broadcast('match_started', { mapSeed: this.state.mapSeed });
       }
       return;

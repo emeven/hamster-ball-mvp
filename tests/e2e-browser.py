@@ -55,8 +55,14 @@ def main() -> None:
 
         p1.click("#btn-swap-roles")
         time.sleep(0.25)
+        # 回归验证：点击“互换角色”后按空格键不得误触按钮再次互换
+        p1.keyboard.press("Space")
+        time.sleep(0.15)
+        assert "(B鼠)" in p1.locator("#hud-room").inner_text(), "互换后按 Space 不应误触重新互换"
         p1.click("#btn-toggle-ready")
         p2.click("#btn-toggle-ready")
+        time.sleep(0.25)
+        assert p1.locator("#btn-swap-roles").is_disabled(), "倒计时期间应锁定互换按钮"
 
         p1.wait_for_selector("#overlay", state="hidden", timeout=12000)
         p2.wait_for_selector("#overlay", state="hidden", timeout=12000)

@@ -41,6 +41,7 @@ const btnLeaveRoom = document.getElementById('btn-leave-room') as HTMLButtonElem
 
 let activeOnline: ColyseusRoomTransport | null = null;
 let engine: GameEngine | null = null;
+let isJoiningOnline = false;
 const assetManager = new AssetManager();
 
 const urlRoom = new URLSearchParams(window.location.search).get('room');
@@ -134,6 +135,9 @@ function renderOnlineLobby(snap: RoomLobbySnapshot): void {
 
   if (snap.phase === 'RUNNING') {
     overlay.classList.add('hidden');
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     return;
   }
 
@@ -164,7 +168,15 @@ function renderOnlineLobby(snap: RoomLobbySnapshot): void {
   }
 
   const selfPlayer = snap.players.find((p) => p.isSelf);
-  btnToggleReady.textContent = selfPlayer?.ready ? '取消准备' : '点击准备';
+  const lockActions = snap.phase === 'COUNTDOWN' || snap.phase === 'PAUSED';
+  btnToggleReady.disabled = lockActions;
+  btnSwapRoles.disabled = lockActions;
+  btnToggleReady.textContent =
+    snap.phase === 'COUNTDOWN'
+      ? `即将发车 (${Math.ceil(snap.countdownSec)}s)`
+      : selfPlayer?.ready
+        ? '取消准备'
+        : '点击准备';
 
   seatList.innerHTML = '';
   for (const role of ['A', 'B'] as const) {
@@ -205,7 +217,7 @@ btnStartLocal.addEventListener('click', () => {
 });
 
 btnJoinOnline.addEventListener('click', async () => {
-  if (!engine) return;
+  if (!engine || isJoiningOnline) return;
   const code = normalizeRoomCode(roomCodeInput.value);
   if (code.length < 4) {
     showToast('请输入 4~6 位房间号');
@@ -217,12 +229,32 @@ btnJoinOnline.addEventListener('click', async () => {
     (import.meta.env.DEV ? 'http://localhost:2567' : window.location.origin);
   const nickname = nicknameInput.value.trim() || '仓鼠玩家';
 
+  isJoiningOnline = true;
+  btnJoinOnline.disabled = true;
+  btnJoinOnline.textContent = '连接房间中...';
+  btnJoinOnline.blur();
+
   try {
     activeOnline?.disconnect();
+    activeOnline = null;
+    let createdTransport: ColyseusRoomTransport | null = null;
     const transport = await ColyseusRoomTransport.connectByRoomCode(apiBase, code, nickname, {
-      onLobbyChange: (snap) => renderOnlineLobby(snap),
-      onRoleChange: (role) => engine?.setLocalRole(role),
+      onLobbyChange: (snap) => {
+        if (createdTransport && activeOnline && activeOnline !== createdTransport) return;
+        renderOnlineLobby(snap);
+      },
+      onRoleChange: (role) => {
+        if (createdTransport && activeOnline && activeOnline !== createdTransport) return;
+        engine?.setLocalRole(role);
+      },
+      onRolesSwapped: (newRole) => {
+        if (createdTransport && activeOnline && activeOnline !== createdTransport) return;
+        showToast(
+          `已互换角色！你现在是 ${newRole === 'A' ? '玩家 A（左右+冲刺）' : '玩家 B（弹跳+下砸）'}，请双方重新准备`
+        );
+      },
       onDisconnected: (reason) => {
+        if (createdTransport && activeOnline !== createdTransport) return;
         activeOnline = null;
         entryControls.classList.remove('hidden');
         onlineLobby.classList.add('hidden');
@@ -230,16 +262,27 @@ btnJoinOnline.addEventListener('click', async () => {
         showToast(reason);
       },
     });
+    createdTransport = transport;
     activeOnline = transport;
     engine.startSession(transport);
   } catch (err) {
     const msg = err instanceof Error ? err.message : '无法连接联机服务端';
     showToast(msg);
+  } finally {
+    isJoiningOnline = false;
+    btnJoinOnline.disabled = false;
+    btnJoinOnline.textContent = '输入房号联机';
   }
 });
 
-btnToggleReady.addEventListener('click', () => activeOnline?.toggleReady());
-btnSwapRoles.addEventListener('click', () => activeOnline?.swapRoles());
+btnToggleReady.addEventListener('click', () => {
+  btnToggleReady.blur();
+  activeOnline?.toggleReady();
+});
+btnSwapRoles.addEventListener('click', () => {
+  btnSwapRoles.blur();
+  activeOnline?.swapRoles();
+});
 btnCopyLink.addEventListener('click', async () => {
   const code = activeOnline?.session.roomCode ?? normalizeRoomCode(roomCodeInput.value);
   const shareUrl = `${window.location.origin}${window.location.pathname}?room=${code}`;

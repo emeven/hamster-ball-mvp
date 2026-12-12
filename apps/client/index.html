@@ -124,6 +124,8 @@
         color: #2b2118;
       }
       button.secondary { background: rgba(255, 255, 255, 0.14); color: #fff; }
+      button:disabled { opacity: 0.45; cursor: not-allowed; }
+      #asset-loading-status { font-size: 12px; color: #ffe066; margin-bottom: 12px; }
       .seat-list {
         display: grid;
         grid-template-columns: 1fr 1fr;
@@ -192,6 +194,7 @@
         <p id="modal-desc">
           两名玩家输入相同房号即可加入同一局：A 控左右变道与低姿钻栏，B 控可变高度弹跳与空中下砸。
         </p>
+        <div id="asset-loading-status">正在初始化 3D 引擎...</div>
 
         <div id="entry-controls">
           <div class="room-row">

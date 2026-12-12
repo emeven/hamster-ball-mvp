@@ -7,6 +7,7 @@ import {
   normalizeRoomCode,
   type RoomLobbySnapshot,
 } from './net/roomTransport';
+import { AssetManager } from './render/assetManager';
 
 const container = document.getElementById('canvas-container')!;
 const hudDist = document.getElementById('hud-dist')!;
@@ -22,6 +23,7 @@ const eventToast = document.getElementById('event-toast')!;
 const overlay = document.getElementById('overlay')!;
 const modalTitle = document.getElementById('modal-title')!;
 const modalDesc = document.getElementById('modal-desc')!;
+const assetLoadingStatus = document.getElementById('asset-loading-status')!;
 const entryControls = document.getElementById('entry-controls')!;
 const onlineLobby = document.getElementById('online-lobby')!;
 const lobbyStatus = document.getElementById('lobby-status')!;
@@ -29,15 +31,17 @@ const seatList = document.getElementById('seat-list')!;
 
 const nicknameInput = document.getElementById('nickname-input') as HTMLInputElement;
 const roomCodeInput = document.getElementById('room-code-input') as HTMLInputElement;
-const btnRandomCode = document.getElementById('btn-random-code')!;
-const btnStartLocal = document.getElementById('btn-start-local')!;
-const btnJoinOnline = document.getElementById('btn-join-online')!;
-const btnToggleReady = document.getElementById('btn-toggle-ready')!;
-const btnSwapRoles = document.getElementById('btn-swap-roles')!;
-const btnCopyLink = document.getElementById('btn-copy-link')!;
-const btnLeaveRoom = document.getElementById('btn-leave-room')!;
+const btnRandomCode = document.getElementById('btn-random-code') as HTMLButtonElement;
+const btnStartLocal = document.getElementById('btn-start-local') as HTMLButtonElement;
+const btnJoinOnline = document.getElementById('btn-join-online') as HTMLButtonElement;
+const btnToggleReady = document.getElementById('btn-toggle-ready') as HTMLButtonElement;
+const btnSwapRoles = document.getElementById('btn-swap-roles') as HTMLButtonElement;
+const btnCopyLink = document.getElementById('btn-copy-link') as HTMLButtonElement;
+const btnLeaveRoom = document.getElementById('btn-leave-room') as HTMLButtonElement;
 
 let activeOnline: ColyseusRoomTransport | null = null;
+let engine: GameEngine | null = null;
+const assetManager = new AssetManager();
 
 const urlRoom = new URLSearchParams(window.location.search).get('room');
 if (urlRoom) {
@@ -74,26 +78,56 @@ function handleToastEvents(events: ReadonlyArray<SimEvent>): void {
   }
 }
 
-const engine = new GameEngine(container, {
-  onHudUpdate: (state, biome) => {
-    hudDist.textContent = String(Math.floor(state.z));
-    hudScore.textContent = String(state.score);
-    hudNuts.textContent = String(state.nuts);
-    hudBiome.textContent = biome.displayName;
-    hudSynergyText.textContent = `${Math.floor(state.synergy)}%`;
-    hudSynergyFill.style.width = `${Math.min(100, state.synergy)}%`;
-    renderShieldDots(state.shield);
-  },
-  onSimEvents: handleToastEvents,
-  onGameOver: (finalState) => {
-    if (activeOnline) return; // 联机模式由服务端 phase === 'FINISHED' 统一驱动弹窗
-    modalTitle.textContent = '球壳碎裂 · 本局结算';
-    modalDesc.textContent = `总里程 ${Math.floor(finalState.z)} 米 · 总得分 ${finalState.score} · 收集坚果 ${finalState.nuts} 颗。`;
-    entryControls.classList.remove('hidden');
-    onlineLobby.classList.add('hidden');
-    overlay.classList.remove('hidden');
-  },
-});
+function createEngine(): GameEngine {
+  return new GameEngine(
+    container,
+    {
+      onHudUpdate: (state, biome) => {
+        hudDist.textContent = String(Math.floor(state.z));
+        hudScore.textContent = String(state.score);
+        hudNuts.textContent = String(state.nuts);
+        hudBiome.textContent = biome.displayName;
+        hudSynergyText.textContent = `${Math.floor(state.synergy)}%`;
+        hudSynergyFill.style.width = `${Math.min(100, state.synergy)}%`;
+        renderShieldDots(state.shield);
+      },
+      onSimEvents: handleToastEvents,
+      onGameOver: (finalState) => {
+        if (activeOnline) return; // 联机模式由服务端 phase === 'FINISHED' 统一驱动弹窗
+        modalTitle.textContent = '球壳碎裂 · 本局结算';
+        modalDesc.textContent = `总里程 ${Math.floor(finalState.z)} 米 · 总得分 ${finalState.score} · 收集坚果 ${finalState.nuts} 颗。`;
+        entryControls.classList.remove('hidden');
+        onlineLobby.classList.add('hidden');
+        overlay.classList.remove('hidden');
+      },
+    },
+    assetManager
+  );
+}
+
+async function bootstrap3DAssets(): Promise<void> {
+  btnJoinOnline.disabled = true;
+  btnStartLocal.disabled = true;
+  assetLoadingStatus.textContent = '正在加载迷你芝士镇 3D 资产 (0/14)...';
+
+  try {
+    await assetManager.preloadAll((loaded, total) => {
+      assetLoadingStatus.textContent = `正在加载迷你芝士镇 3D 资产 (${loaded}/${total})...`;
+    });
+    assetLoadingStatus.textContent = '3D 资产已就绪（Meshopt 压缩 · 14/14）';
+    assetLoadingStatus.style.color = '#06d6a0';
+  } catch (err) {
+    console.warn('3D 资产加载异常，已切换基础几何体渲染:', err);
+    assetLoadingStatus.textContent = '3D 模型加载失败，已自动切换基础渲染模式';
+    assetLoadingStatus.style.color = '#ffb703';
+  } finally {
+    engine = createEngine();
+    btnJoinOnline.disabled = false;
+    btnStartLocal.disabled = false;
+  }
+}
+
+void bootstrap3DAssets();
 
 function renderOnlineLobby(snap: RoomLobbySnapshot): void {
   hudRoom.textContent = `${snap.roomCode} (${snap.localRole}鼠)`;
@@ -161,6 +195,7 @@ btnRandomCode.addEventListener('click', () => {
 });
 
 btnStartLocal.addEventListener('click', () => {
+  if (!engine) return;
   activeOnline?.disconnect();
   activeOnline = null;
   const code = normalizeRoomCode(roomCodeInput.value) || 'LOCAL';
@@ -170,6 +205,7 @@ btnStartLocal.addEventListener('click', () => {
 });
 
 btnJoinOnline.addEventListener('click', async () => {
+  if (!engine) return;
   const code = normalizeRoomCode(roomCodeInput.value);
   if (code.length < 4) {
     showToast('请输入 4~6 位房间号');
@@ -185,7 +221,7 @@ btnJoinOnline.addEventListener('click', async () => {
     activeOnline?.disconnect();
     const transport = await ColyseusRoomTransport.connectByRoomCode(apiBase, code, nickname, {
       onLobbyChange: (snap) => renderOnlineLobby(snap),
-      onRoleChange: (role) => engine.setLocalRole(role),
+      onRoleChange: (role) => engine?.setLocalRole(role),
       onDisconnected: (reason) => {
         activeOnline = null;
         entryControls.classList.remove('hidden');

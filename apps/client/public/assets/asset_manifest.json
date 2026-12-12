@@ -1,0 +1,286 @@
+{
+  "theme": "Zootopia Little Rodentia - Mini Cheese Town (迷你芝士镇)",
+  "assets": [
+    {
+      "file": "models/hamster_ball.glb",
+      "category": "主载具",
+      "gameId": "HAMSTER_BALL",
+      "sizeMB": 0.215,
+      "triangles": 4982,
+      "rawBoundsMeters": [
+        0.972,
+        0.926,
+        1.0
+      ],
+      "targetGameMeters": [
+        1.84,
+        1.84,
+        1.84
+      ],
+      "notes": "外球直径约 1.84m（视觉半径 0.92m），接入 Three.js 后可将玻璃球面材质设为 transparent/transmission 以保证球内双仓鼠清晰可见",
+      "rawSizeMB": 3.02,
+      "compression": "meshopt+webp1024"
+    },
+    {
+      "file": "models/hamster_a_pilot_v5_final.glb",
+      "category": "主角仓鼠",
+      "gameId": "PLAYER_A_PILOT",
+      "sizeMB": 0.186,
+      "triangles": 6274,
+      "rawBoundsMeters": [
+        0.661,
+        1.0,
+        0.892
+      ],
+      "targetGameMeters": [
+        0.46,
+        0.56,
+        0.36
+      ],
+      "notes": "概念图同款蓝色飞机帽团子鼠终版（统一四向 AI PBR 重绘 + 原生毛流奶白色毛绒球短尾）",
+      "rawSizeMB": 4.57,
+      "compression": "meshopt+webp1024"
+    },
+    {
+      "file": "models/hamster_b_jumper_v3.glb",
+      "category": "主角仓鼠",
+      "gameId": "PLAYER_B_JUMPER",
+      "sizeMB": 0.197,
+      "triangles": 5086,
+      "rawBoundsMeters": [
+        0.758,
+        1.0,
+        0.96
+      ],
+      "targetGameMeters": [
+        0.46,
+        0.56,
+        0.36
+      ],
+      "notes": "概念图同款橙巾团子鼠 v3（圆润毛绒土豆身材、无衣物裸粉小爪、暖焦糖棕毛发、亮橙小围巾 + 奶白毛绒球短尾）",
+      "rawSizeMB": 4.01,
+      "compression": "meshopt+webp1024"
+    },
+    {
+      "file": "models/obstacle_giant_donut.glb",
+      "category": "障碍物",
+      "gameId": "ROLLING_HAZARD",
+      "sizeMB": 0.098,
+      "triangles": 5117,
+      "rawBoundsMeters": [
+        0.542,
+        0.979,
+        1.0
+      ],
+      "targetGameMeters": [
+        1.0,
+        2.08,
+        2.08
+      ],
+      "notes": "疯狂动物城标志性巨型粉色糖霜甜甜圈，沿赛道迎面滚动",
+      "rawSizeMB": 1.88,
+      "compression": "meshopt+webp1024"
+    },
+    {
+      "file": "models/obstacle_low_barrier.glb",
+      "category": "障碍物",
+      "gameId": "LOW_BARRIER",
+      "sizeMB": 0.116,
+      "triangles": 4381,
+      "rawBoundsMeters": [
+        0.209,
+        0.876,
+        1.0
+      ],
+      "targetGameMeters": [
+        2.05,
+        0.95,
+        0.45
+      ],
+      "notes": "小啮齿镇红白警示矮栏，由玩家 B 控制弹跳跨过",
+      "rawSizeMB": 1.83,
+      "compression": "meshopt+webp1024"
+    },
+    {
+      "file": "models/obstacle_cheese_sign_gate.glb",
+      "category": "障碍物",
+      "gameId": "HIGH_OVERHEAD",
+      "sizeMB": 0.16,
+      "triangles": 5066,
+      "rawBoundsMeters": [
+        0.443,
+        1.0,
+        1.0
+      ],
+      "targetGameMeters": [
+        2.4,
+        2.4,
+        0.6
+      ],
+      "notes": "低空瑞士芝士霓虹招牌门架，由玩家 A 低姿冲刺钻过",
+      "rawSizeMB": 2.58,
+      "compression": "meshopt+webp1024"
+    },
+    {
+      "file": "models/obstacle_cheese_crate.glb",
+      "category": "障碍物",
+      "gameId": "FULL_BLOCK",
+      "sizeMB": 0.17,
+      "triangles": 4525,
+      "rawBoundsMeters": [
+        0.487,
+        1.0,
+        0.588
+      ],
+      "targetGameMeters": [
+        2.15,
+        2.9,
+        2.4
+      ],
+      "notes": "整轨封死的巨型瑞士芝士货运木箱，必须由玩家 A 变道规避",
+      "rawSizeMB": 2.18,
+      "compression": "meshopt+webp1024"
+    },
+    {
+      "file": "models/obstacle_spring_pad.glb",
+      "category": "障碍物",
+      "gameId": "SPRING_PAD",
+      "sizeMB": 0.225,
+      "triangles": 4788,
+      "rawBoundsMeters": [
+        0.894,
+        1.0,
+        0.89
+      ],
+      "targetGameMeters": [
+        2.0,
+        0.55,
+        2.0
+      ],
+      "notes": "弹力线圈跳板，触发高空大跳进入坚果弧线",
+      "rawSizeMB": 3.15,
+      "compression": "meshopt+webp1024"
+    },
+    {
+      "file": "models/obstacle_fragile_cracker.glb",
+      "category": "障碍物",
+      "gameId": "FRAGILE_FLOOR",
+      "sizeMB": 0.135,
+      "triangles": 5217,
+      "rawBoundsMeters": [
+        0.187,
+        0.996,
+        1.0
+      ],
+      "targetGameMeters": [
+        2.15,
+        0.28,
+        2.2
+      ],
+      "notes": "带发光裂纹的脆饼干地砖，玩家 B 空中下砸震碎",
+      "rawSizeMB": 2.21,
+      "compression": "meshopt+webp1024"
+    },
+    {
+      "file": "models/road_three_lane_segment.glb",
+      "category": "道路模块",
+      "gameId": "ROAD_SEGMENT",
+      "sizeMB": 0.111,
+      "triangles": 4625,
+      "rawBoundsMeters": [
+        1.0,
+        0.205,
+        0.752
+      ],
+      "targetGameMeters": [
+        9.8,
+        0.65,
+        16.0
+      ],
+      "notes": "三轨标准直道模块化路面，可沿 -Z 无缝拼接为 48m Chunk",
+      "rawSizeMB": 1.84,
+      "compression": "meshopt+webp1024"
+    },
+    {
+      "file": "models/map_little_rodentia_building.glb",
+      "category": "地图街景",
+      "gameId": "ROADSIDE_BUILDING",
+      "sizeMB": 0.224,
+      "triangles": 5055,
+      "rawBoundsMeters": [
+        0.444,
+        1.0,
+        0.444
+      ],
+      "targetGameMeters": [
+        5.0,
+        12.0,
+        7.6
+      ],
+      "notes": "疯狂动物城小啮齿镇瑞士芝士 Art-Deco 迷你摩天楼，两侧交替排布",
+      "rawSizeMB": 2.92,
+      "compression": "meshopt+webp1024"
+    },
+    {
+      "file": "models/map_transit_tube_arch.glb",
+      "category": "地图街景/加速管道",
+      "gameId": "BOOST_TUBE",
+      "sizeMB": 0.136,
+      "triangles": 4317,
+      "rawBoundsMeters": [
+        0.742,
+        1.0,
+        1.0
+      ],
+      "targetGameMeters": [
+        3.0,
+        2.9,
+        10.0
+      ],
+      "notes": "彩色透明仓鼠气动通勤管道，可兼作赛道中段加速通道与空中跨街天桥",
+      "rawSizeMB": 1.65,
+      "compression": "meshopt+webp1024"
+    },
+    {
+      "file": "models/reward_golden_nut.glb",
+      "category": "奖励物品",
+      "gameId": "NUT",
+      "sizeMB": 0.113,
+      "triangles": 4906,
+      "rawBoundsMeters": [
+        0.937,
+        1.0,
+        0.873
+      ],
+      "targetGameMeters": [
+        0.64,
+        0.72,
+        0.64
+      ],
+      "notes": "黄金橡果/坚果，基础计分与球壳修复收集物",
+      "rawSizeMB": 2.17,
+      "compression": "meshopt+webp1024"
+    },
+    {
+      "file": "models/reward_synergy_orb.glb",
+      "category": "奖励物品",
+      "gameId": "SYNERGY_ORB",
+      "sizeMB": 0.258,
+      "triangles": 4994,
+      "rawBoundsMeters": [
+        0.996,
+        0.833,
+        1.0
+      ],
+      "targetGameMeters": [
+        0.84,
+        0.84,
+        0.84
+      ],
+      "notes": "青金双爪协同能量核心球，集满 100% 触发双人无敌黄金疾风球",
+      "rawSizeMB": 3.79,
+      "compression": "meshopt+webp1024"
+    }
+  ],
+  "compression": "meshopt+webp1024"
+}

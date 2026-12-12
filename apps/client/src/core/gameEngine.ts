@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   GAME_CONSTANTS,
   type BiomeConfig,
@@ -7,6 +8,7 @@ import {
 } from '@hamster/shared';
 import { DualInputController } from '../input/inputController';
 import type { RoomTransport } from '../net/roomTransport';
+import type { AssetManager } from '../render/assetManager';
 import { BallRenderer } from '../render/ballRenderer';
 import { ChunkRenderer } from '../render/chunkRenderer';
 import { MiniCheeseTownThemeFactory } from '../render/themes/cheeseTownTheme';
@@ -22,6 +24,7 @@ export interface EngineCallbacks {
  * Three.js 前端游戏引擎核心：
  * - 固定 60Hz 物理步进累加器（与服务端保持一致步长）
  * - 自动随当前 BiomeConfig 切换天空、雾效与光照配色（支持后续多气候区无缝过渡）
+ * - PBR 色调映射 + RoomEnvironment 环境光贴图，还原 GLB 材质细节与金属高光
  * - 动态追尾相机：横向柔和跟随 + 速度 FOV 拉伸 + 受击/下砸镜头震动
  */
 export class GameEngine {
@@ -30,10 +33,11 @@ export class GameEngine {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly ambientLight: THREE.HemisphereLight;
   private readonly sunLight: THREE.DirectionalLight;
+  private readonly envRT: THREE.WebGLRenderTarget;
 
   private readonly themeRegistry = new ThemeRegistry();
   private readonly chunkRenderer: ChunkRenderer;
-  private readonly ballRenderer = new BallRenderer();
+  private readonly ballRenderer: BallRenderer;
   private readonly input = new DualInputController();
 
   private transport: RoomTransport | null = null;
@@ -46,19 +50,36 @@ export class GameEngine {
   private activeBiomeId = '';
   private cameraShake = 0;
 
-  constructor(container: HTMLElement, callbacks: EngineCallbacks = {}) {
+  constructor(
+    container: HTMLElement,
+    callbacks: EngineCallbacks = {},
+    assets?: AssetManager
+  ) {
     this.callbacks = callbacks;
 
     // 注册 MVP 生态区美术工厂；后续新地图只需在此追加 register()
-    this.themeRegistry.register(new MiniCheeseTownThemeFactory());
+    this.themeRegistry.register(new MiniCheeseTownThemeFactory(assets));
     this.chunkRenderer = new ChunkRenderer(this.themeRegistry);
+    this.ballRenderer = new BallRenderer(assets);
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
+
+    // PBR 环境反射贴图（让仓鼠球、铜质护目镜、黄金坚果与能量核心呈现立体高光）
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    this.scene.environment = this.envRT.texture;
+    pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(
       62,
@@ -67,10 +88,10 @@ export class GameEngine {
       260
     );
 
-    this.ambientLight = new THREE.HemisphereLight(0xfff6e0, 0x8d6e63, 1.05);
+    this.ambientLight = new THREE.HemisphereLight(0xfff6e0, 0x8d6e63, 1.0);
     this.scene.add(this.ambientLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xffd57a, 1.35);
+    this.sunLight = new THREE.DirectionalLight(0xffd57a, 1.45);
     this.sunLight.position.set(14, 26, 18);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
@@ -240,6 +261,7 @@ export class GameEngine {
     window.removeEventListener('resize', this.onResize);
     this.input.dispose();
     this.transport?.disconnect();
+    this.envRT.dispose();
     this.renderer.dispose();
   }
 }

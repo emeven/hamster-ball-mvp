@@ -179,15 +179,19 @@ export class MiniCheeseTownThemeFactory implements BiomeThemeFactory {
     sidewalk.receiveShadow = true;
     group.add(sidewalk);
 
-    const buildingHeights = [9.2, 12.6, 10.5, 14.2];
+    // 保持可爱起司块圆润等比比例，通过温和缩放差异营造错落街景
+    const buildingScales = [0.88, 1.02, 0.94, 1.08];
     for (let i = 0; i < 4; i++) {
       const zPos = -(i * (length / 4) + length / 8);
       for (const side of [-1, 1]) {
-        const h = buildingHeights[(i + (side === 1 ? 1 : 0)) % buildingHeights.length];
+        const scale = buildingScales[(i + (side === 1 ? 1 : 0)) % buildingScales.length];
+        const w = 7.2 * scale;
+        const h = 8.9 * scale;
+        const d = 7.5 * scale;
         if (this.assets?.has('ROADSIDE_BUILDING')) {
-          const bld = this.assets.clone('ROADSIDE_BUILDING', [5.0, h, 7.6]);
-          bld.position.set(side * (roadWidth * 0.5 + 3.0), -0.17, zPos);
-          // 原模型门头朝 +X：左侧(-1)保持 0 朝向跑道，右侧(+1)转 PI 朝向跑道
+          const bld = this.assets.clone('ROADSIDE_BUILDING', [w, h, d]);
+          bld.position.set(side * (roadWidth * 0.5 + w * 0.5 + 0.55), -0.17, zPos);
+          // 门头统一朝向跑道内侧（左侧 -1 面向 +X，右侧 +1 面向 -X）
           bld.rotation.y = side === -1 ? 0 : Math.PI;
           group.add(bld);
         } else {

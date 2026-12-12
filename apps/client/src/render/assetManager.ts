@@ -53,7 +53,7 @@ const ASSET_TRANSFORM_HINTS: Record<string, AssetTransformHint> = {
   SPRING_PAD: { yaw: -Math.PI / 2, uniformScale: true },
   FRAGILE_FLOOR: { roll: Math.PI / 2, uniformScale: false },
   ROAD_SEGMENT: { yaw: -Math.PI / 2, uniformScale: false, disableCastShadow: true },
-  ROADSIDE_BUILDING: { yaw: 0, uniformScale: false }, // 原正面朝 +X，贴左街面向跑道；右街额外转 PI
+  ROADSIDE_BUILDING: { yaw: 0, uniformScale: true }, // 原正面朝 +X，贴左街面向跑道；右街额外转 PI
   BOOST_TUBE: { yaw: -Math.PI / 2, uniformScale: false, doubleSide: true },
   NUT: { centerY: true, uniformScale: true },
   SYNERGY_ORB: { centerY: true, uniformScale: true },

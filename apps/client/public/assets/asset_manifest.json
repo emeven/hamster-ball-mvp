@@ -205,20 +205,20 @@
       "file": "models/map_little_rodentia_building.glb",
       "category": "地图街景",
       "gameId": "ROADSIDE_BUILDING",
-      "sizeMB": 0.224,
-      "triangles": 5055,
+      "sizeMB": 0.212,
+      "triangles": 4587,
       "rawBoundsMeters": [
-        0.444,
-        1.0,
-        0.444
+        0.807,
+        0.998,
+        0.842
       ],
       "targetGameMeters": [
-        5.0,
-        12.0,
-        7.6
+        7.2,
+        8.9,
+        7.5
       ],
-      "notes": "疯狂动物城小啮齿镇瑞士芝士 Art-Deco 迷你摩天楼，两侧交替排布",
-      "rawSizeMB": 2.92,
+      "notes": "可爱风格双层瑞士起司块微缩地标小屋（三角芝士屋顶、圆拱发光木窗与珊瑚条纹遮阳篷），两侧交替排布",
+      "rawSizeMB": 6.72,
       "compression": "meshopt+webp1024"
     },
     {

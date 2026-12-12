@@ -20,6 +20,13 @@ export interface EngineCallbacks {
   onGameOver?: (finalState: SharedBallState) => void;
 }
 
+const BIOME_BACKDROP_URLS: Record<string, string> = {
+  mini_cheese_town: '/assets/backgrounds/mini_cheese_town_sky.webp',
+};
+
+const BACKDROP_DISTANCE = 225;
+const BACKDROP_ASPECT = 16 / 9;
+
 /**
  * Three.js 前端游戏引擎核心：
  * - 固定 60Hz 物理步进累加器（与服务端保持一致步长）
@@ -34,6 +41,10 @@ export class GameEngine {
   private readonly ambientLight: THREE.HemisphereLight;
   private readonly sunLight: THREE.DirectionalLight;
   private readonly envRT: THREE.WebGLRenderTarget;
+  private readonly textureLoader = new THREE.TextureLoader();
+  private readonly skyBackdropMat: THREE.MeshBasicMaterial;
+  private readonly skyBackdropMesh: THREE.Mesh;
+  private skyBackdropTex: THREE.Texture | null = null;
 
   private readonly themeRegistry = new ThemeRegistry();
   private readonly chunkRenderer: ChunkRenderer;
@@ -101,6 +112,22 @@ export class GameEngine {
     this.scene.add(this.chunkRenderer.root);
     this.scene.add(this.ballRenderer.root);
     this.scene.add(this.ballRenderer.groundIndicators);
+
+    // 远景全景天空幕布（不受雾效遮灰、不写入深度，随仓鼠球前进并带轻柔视差）
+    this.skyBackdropMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      fog: false,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.skyBackdropMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      this.skyBackdropMat
+    );
+    this.skyBackdropMesh.renderOrder = -100;
+    this.skyBackdropMesh.frustumCulled = false;
+    this.skyBackdropMesh.visible = false;
+    this.scene.add(this.skyBackdropMesh);
 
     window.addEventListener('resize', this.onResize);
     (window as any).__HAMSTER_METRICS__ = () => ({
@@ -208,6 +235,62 @@ export class GameEngine {
     );
     this.ambientLight.color.set(biome.palette.ambientHex);
     this.sunLight.color.set(biome.palette.sunHex);
+    this.loadBiomeBackdrop(biome.id);
+  }
+
+  private loadBiomeBackdrop(biomeId: string): void {
+    const url = BIOME_BACKDROP_URLS[biomeId];
+    if (!url) {
+      this.skyBackdropMesh.visible = false;
+      return;
+    }
+
+    this.textureLoader.load(
+      url,
+      (tex) => {
+        if (this.activeBiomeId !== biomeId) {
+          tex.dispose();
+          return;
+        }
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.generateMipmaps = false;
+        this.skyBackdropTex?.dispose();
+        this.skyBackdropTex = tex;
+        this.skyBackdropMat.map = tex;
+        this.skyBackdropMat.needsUpdate = true;
+        this.skyBackdropMesh.visible = true;
+        this.updateSkyBackdrop();
+      },
+      undefined,
+      () => {
+        this.skyBackdropMesh.visible = false;
+      }
+    );
+  }
+
+  private updateSkyBackdrop(): void {
+    if (!this.skyBackdropMesh.visible) return;
+
+    const fovRad = THREE.MathUtils.degToRad(this.camera.fov);
+    const visibleH = 2 * BACKDROP_DISTANCE * Math.tan(fovRad * 0.5);
+    const visibleW = visibleH * this.camera.aspect;
+
+    // 保持 16:9 原始比例不拉伸，同时覆盖任意屏宽与高视野天空
+    const width = Math.max(visibleW * 1.18, 310);
+    const height = width / BACKDROP_ASPECT;
+    this.skyBackdropMesh.scale.set(width, height, 1);
+
+    // 贴图约 28% 高度处为起司小镇远景地平线，精确对齐跑道远端消失点上方
+    const horizonWorldY = 18.0;
+    const centerY = horizonWorldY + height * 0.2;
+
+    this.skyBackdropMesh.position.set(
+      this.camera.position.x * 0.84,
+      centerY,
+      this.camera.position.z - BACKDROP_DISTANCE
+    );
   }
 
   private updateCamera(state: SharedBallState, dt: number): void {
@@ -246,6 +329,7 @@ export class GameEngine {
     // 平行光阴影跟随仓鼠球向前移动
     this.sunLight.position.set(state.x + 14, 24, worldZ + 16);
     this.sunLight.target.position.set(state.x, 0, worldZ - 10);
+    this.updateSkyBackdrop();
   }
 
   private onResize = (): void => {
@@ -254,6 +338,7 @@ export class GameEngine {
     this.camera.aspect = parent.clientWidth / parent.clientHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(parent.clientWidth, parent.clientHeight);
+    this.updateSkyBackdrop();
   };
 
   dispose(): void {
@@ -261,6 +346,9 @@ export class GameEngine {
     window.removeEventListener('resize', this.onResize);
     this.input.dispose();
     this.transport?.disconnect();
+    this.skyBackdropTex?.dispose();
+    this.skyBackdropMesh.geometry.dispose();
+    this.skyBackdropMat.dispose();
     this.envRT.dispose();
     this.renderer.dispose();
   }

@@ -185,8 +185,8 @@ export const MINI_CHEESE_TOWN_BIOME: BiomeConfig = {
   id: 'mini_cheese_town',
   displayName: '迷你芝士镇',
   palette: {
-    skyHex: '#FFF1C9',
-    fogHex: '#FFE4A8',
+    skyHex: '#DCEAF4',
+    fogHex: '#F6DDBE',
     fogNear: 52,
     fogFar: 175,
     ambientHex: '#FFF6E0',

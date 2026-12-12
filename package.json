@@ -1,0 +1,18 @@
+{
+  "name": "hamster-ball-mvp",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --filter @hamster/client dev",
+    "dev:client": "pnpm --filter @hamster/client dev",
+    "dev:server": "pnpm --filter @hamster/server dev",
+    "start": "pnpm --filter @hamster/server start",
+    "test:e2e": "pnpm --filter @hamster/server test:e2e",
+    "test:physics": "pnpm --filter @hamster/server exec tsx src/test-physics.ts",
+    "test:net": "pnpm --filter @hamster/server test:net",
+    "test:soak": "pnpm --filter @hamster/server test:soak",
+    "test:browser": "python3 tests/e2e-browser.py",
+    "build": "pnpm --filter @hamster/shared build && pnpm --filter @hamster/server build && pnpm --filter @hamster/client build",
+    "typecheck": "pnpm --filter @hamster/shared typecheck && pnpm --filter @hamster/server typecheck && pnpm --filter @hamster/client typecheck"
+  }
+}

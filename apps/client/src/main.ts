@@ -1,0 +1,220 @@
+import { GAME_CONSTANTS, type SimEvent } from '@hamster/shared';
+import { GameEngine } from './core/gameEngine';
+import {
+  ColyseusRoomTransport,
+  LocalCoopTransport,
+  generateReadableRoomCode,
+  normalizeRoomCode,
+  type RoomLobbySnapshot,
+} from './net/roomTransport';
+
+const container = document.getElementById('canvas-container')!;
+const hudDist = document.getElementById('hud-dist')!;
+const hudScore = document.getElementById('hud-score')!;
+const hudNuts = document.getElementById('hud-nuts')!;
+const hudShields = document.getElementById('hud-shields')!;
+const hudBiome = document.getElementById('hud-biome')!;
+const hudRoom = document.getElementById('hud-room')!;
+const hudSynergyText = document.getElementById('hud-synergy-text')!;
+const hudSynergyFill = document.getElementById('hud-synergy-fill')!;
+const eventToast = document.getElementById('event-toast')!;
+
+const overlay = document.getElementById('overlay')!;
+const modalTitle = document.getElementById('modal-title')!;
+const modalDesc = document.getElementById('modal-desc')!;
+const entryControls = document.getElementById('entry-controls')!;
+const onlineLobby = document.getElementById('online-lobby')!;
+const lobbyStatus = document.getElementById('lobby-status')!;
+const seatList = document.getElementById('seat-list')!;
+
+const nicknameInput = document.getElementById('nickname-input') as HTMLInputElement;
+const roomCodeInput = document.getElementById('room-code-input') as HTMLInputElement;
+const btnRandomCode = document.getElementById('btn-random-code')!;
+const btnStartLocal = document.getElementById('btn-start-local')!;
+const btnJoinOnline = document.getElementById('btn-join-online')!;
+const btnToggleReady = document.getElementById('btn-toggle-ready')!;
+const btnSwapRoles = document.getElementById('btn-swap-roles')!;
+const btnCopyLink = document.getElementById('btn-copy-link')!;
+const btnLeaveRoom = document.getElementById('btn-leave-room')!;
+
+let activeOnline: ColyseusRoomTransport | null = null;
+
+const urlRoom = new URLSearchParams(window.location.search).get('room');
+if (urlRoom) {
+  roomCodeInput.value = normalizeRoomCode(urlRoom);
+}
+
+let toastTimer = 0;
+function showToast(text: string): void {
+  eventToast.textContent = text;
+  eventToast.style.opacity = '1';
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    eventToast.style.opacity = '0';
+  }, 1200);
+}
+
+function renderShieldDots(count: number): void {
+  hudShields.innerHTML = '';
+  for (let i = 0; i < GAME_CONSTANTS.MAX_SHIELD; i++) {
+    const dot = document.createElement('div');
+    dot.className = i < count ? 'shield-dot' : 'shield-dot broken';
+    hudShields.appendChild(dot);
+  }
+}
+
+function handleToastEvents(events: ReadonlyArray<SimEvent>): void {
+  for (const ev of events) {
+    if (ev.type === 'REFRACT_COMBO') showToast(`下砸折射连携 x${ev.value ?? 1}!`);
+    else if (ev.type === 'GOLDEN_ACTIVATED') showToast('黄金疾风球！双人无敌冲刺 5 秒!');
+    else if (ev.type === 'SHIELD_HIT') {
+      showToast(`球壳受击！剩余护壳 ${ev.value ?? 0}/${GAME_CONSTANTS.MAX_SHIELD}`);
+    } else if (ev.type === 'SHIELD_REPAIRED') showToast('收集坚果修复 1 层球壳!');
+    else if (ev.type === 'OBSTACLE_SMASHED') showToast('破障成功 +180!');
+  }
+}
+
+const engine = new GameEngine(container, {
+  onHudUpdate: (state, biome) => {
+    hudDist.textContent = String(Math.floor(state.z));
+    hudScore.textContent = String(state.score);
+    hudNuts.textContent = String(state.nuts);
+    hudBiome.textContent = biome.displayName;
+    hudSynergyText.textContent = `${Math.floor(state.synergy)}%`;
+    hudSynergyFill.style.width = `${Math.min(100, state.synergy)}%`;
+    renderShieldDots(state.shield);
+  },
+  onSimEvents: handleToastEvents,
+  onGameOver: (finalState) => {
+    if (activeOnline) return; // 联机模式由服务端 phase === 'FINISHED' 统一驱动弹窗
+    modalTitle.textContent = '球壳碎裂 · 本局结算';
+    modalDesc.textContent = `总里程 ${Math.floor(finalState.z)} 米 · 总得分 ${finalState.score} · 收集坚果 ${finalState.nuts} 颗。`;
+    entryControls.classList.remove('hidden');
+    onlineLobby.classList.add('hidden');
+    overlay.classList.remove('hidden');
+  },
+});
+
+function renderOnlineLobby(snap: RoomLobbySnapshot): void {
+  hudRoom.textContent = `${snap.roomCode} (${snap.localRole}鼠)`;
+
+  if (snap.phase === 'RUNNING') {
+    overlay.classList.add('hidden');
+    return;
+  }
+
+  overlay.classList.remove('hidden');
+  entryControls.classList.add('hidden');
+  onlineLobby.classList.remove('hidden');
+
+  if (snap.phase === 'COUNTDOWN') {
+    modalTitle.textContent = `房间 ${snap.roomCode} · 即将发车`;
+    modalDesc.textContent = `3-2-1 同步倒计时中，做好配合准备！`;
+    lobbyStatus.textContent = `发车倒计时：${Math.ceil(snap.countdownSec)} 秒`;
+  } else if (snap.phase === 'PAUSED') {
+    modalTitle.textContent = `房间 ${snap.roomCode} · 对局已暂停`;
+    modalDesc.textContent = snap.pausedReason || '等待搭档重连中...';
+    lobbyStatus.textContent = '重连成功后将从断点自动继续';
+  } else if (snap.phase === 'FINISHED') {
+    const st = activeOnline?.state;
+    modalTitle.textContent = `房间 ${snap.roomCode} · 本局结算`;
+    modalDesc.textContent = st
+      ? `总里程 ${Math.floor(st.z)} 米 · 总得分 ${st.score} · 坚果 ${st.nuts} 颗。双方点准备即可原房再来一局！`
+      : '双方点准备即可原房再来一局！';
+    lobbyStatus.textContent = '等待双方准备重开';
+  } else {
+    modalTitle.textContent = `房间 ${snap.roomCode} · 双人准备大厅`;
+    modalDesc.textContent = '让搭档输入相同房号加入；双方点击“准备”后立刻同步发车。';
+    lobbyStatus.textContent =
+      snap.players.length < 2 ? '等待第 2 位仓鼠搭档加入（1/2）...' : '已满 2 人，双方点准备即开跑！';
+  }
+
+  const selfPlayer = snap.players.find((p) => p.isSelf);
+  btnToggleReady.textContent = selfPlayer?.ready ? '取消准备' : '点击准备';
+
+  seatList.innerHTML = '';
+  for (const role of ['A', 'B'] as const) {
+    const player = snap.players.find((p) => p.role === role);
+    const card = document.createElement('div');
+    card.className = `seat-card ${player?.ready ? 'ready' : ''}`;
+    const roleLabel = role === 'A' ? '玩家 A（左右变道 + 冲刺）' : '玩家 B（弹跳 + 空中下砸）';
+    if (player) {
+      card.innerHTML = `
+        <div style="font-weight:700;color:${role === 'A' ? '#4cc9f0' : '#ff9f1c'}">${roleLabel}</div>
+        <div style="margin-top:6px;">${player.nickname}${player.isSelf ? '（你）' : ''}</div>
+        <div style="margin-top:4px;font-size:12px;color:${player.ready ? '#06d6a0' : '#ccc'}">
+          ${player.connected ? (player.ready ? '已准备' : '未准备') : '断线重连中...'}
+        </div>
+      `;
+    } else {
+      card.innerHTML = `
+        <div style="font-weight:700;color:${role === 'A' ? '#4cc9f0' : '#ff9f1c'}">${roleLabel}</div>
+        <div style="margin-top:8px;color:#999;">空位 · 等待输入房号 ${snap.roomCode}</div>
+      `;
+    }
+    seatList.appendChild(card);
+  }
+}
+
+btnRandomCode.addEventListener('click', () => {
+  roomCodeInput.value = generateReadableRoomCode(4);
+});
+
+btnStartLocal.addEventListener('click', () => {
+  activeOnline?.disconnect();
+  activeOnline = null;
+  const code = normalizeRoomCode(roomCodeInput.value) || 'LOCAL';
+  hudRoom.textContent = `${code} (本地)`;
+  overlay.classList.add('hidden');
+  engine.startSession(new LocalCoopTransport(code));
+});
+
+btnJoinOnline.addEventListener('click', async () => {
+  const code = normalizeRoomCode(roomCodeInput.value);
+  if (code.length < 4) {
+    showToast('请输入 4~6 位房间号');
+    return;
+  }
+
+  const apiBase =
+    import.meta.env.VITE_SERVER_URL ??
+    (import.meta.env.DEV ? 'http://localhost:2567' : window.location.origin);
+  const nickname = nicknameInput.value.trim() || '仓鼠玩家';
+
+  try {
+    activeOnline?.disconnect();
+    const transport = await ColyseusRoomTransport.connectByRoomCode(apiBase, code, nickname, {
+      onLobbyChange: (snap) => renderOnlineLobby(snap),
+      onRoleChange: (role) => engine.setLocalRole(role),
+      onDisconnected: (reason) => {
+        activeOnline = null;
+        entryControls.classList.remove('hidden');
+        onlineLobby.classList.add('hidden');
+        overlay.classList.remove('hidden');
+        showToast(reason);
+      },
+    });
+    activeOnline = transport;
+    engine.startSession(transport);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '无法连接联机服务端';
+    showToast(msg);
+  }
+});
+
+btnToggleReady.addEventListener('click', () => activeOnline?.toggleReady());
+btnSwapRoles.addEventListener('click', () => activeOnline?.swapRoles());
+btnCopyLink.addEventListener('click', async () => {
+  const code = activeOnline?.session.roomCode ?? normalizeRoomCode(roomCodeInput.value);
+  const shareUrl = `${window.location.origin}${window.location.pathname}?room=${code}`;
+  await navigator.clipboard?.writeText(shareUrl).catch(() => {});
+  showToast(`已复制邀请链接（房号 ${code}）`);
+});
+btnLeaveRoom.addEventListener('click', () => {
+  activeOnline?.disconnect();
+  activeOnline = null;
+  entryControls.classList.remove('hidden');
+  onlineLobby.classList.add('hidden');
+  modalTitle.textContent = '双人共控仓鼠球 · 迷你芝士镇';
+  modalDesc.textContent = '输入相同房号加入同一局，或直接同屏试玩。';
+});

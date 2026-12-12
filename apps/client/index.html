@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>双人共控仓鼠球 · 迷你芝士镇 MVP</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+        background: #2b2118;
+        color: #fff;
+        user-select: none;
+        touch-action: none;
+      }
+      #canvas-container { position: fixed; inset: 0; }
+      .hud {
+        position: fixed;
+        top: 16px;
+        left: 16px;
+        right: 16px;
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        pointer-events: none;
+        z-index: 10;
+      }
+      .panel {
+        background: rgba(34, 24, 16, 0.72);
+        backdrop-filter: blur(8px);
+        border: 1px solid rgba(255, 224, 102, 0.35);
+        border-radius: 14px;
+        padding: 12px 16px;
+        pointer-events: auto;
+      }
+      .stat-row { display: flex; gap: 18px; font-size: 14px; align-items: center; }
+      .stat-value { font-size: 20px; font-weight: 700; color: #ffe066; }
+      .shields { display: flex; gap: 6px; margin-top: 6px; }
+      .shield-dot {
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: #5ce1e6;
+        box-shadow: 0 0 8px rgba(92, 225, 230, 0.8);
+      }
+      .shield-dot.broken { background: rgba(255, 255, 255, 0.18); box-shadow: none; }
+      .synergy-bar {
+        width: 180px;
+        height: 10px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.16);
+        overflow: hidden;
+        margin-top: 6px;
+      }
+      .synergy-fill {
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, #ff9f1c, #ffe066);
+        transition: width 80ms linear;
+      }
+      .controls-hint {
+        position: fixed;
+        bottom: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        gap: 16px;
+        z-index: 10;
+        pointer-events: none;
+      }
+      .role-pill {
+        background: rgba(25, 20, 18, 0.78);
+        border-radius: 999px;
+        padding: 8px 16px;
+        font-size: 13px;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+      }
+      .role-a { border-color: #4cc9f0; color: #c7f0ff; }
+      .role-b { border-color: #ff9f1c; color: #ffe3b8; }
+      #overlay {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(28, 20, 14, 0.58);
+        backdrop-filter: blur(4px);
+        z-index: 20;
+      }
+      #overlay.hidden { display: none; }
+      .modal {
+        width: min(470px, 92vw);
+        background: rgba(34, 24, 16, 0.95);
+        border: 1px solid rgba(255, 224, 102, 0.45);
+        border-radius: 20px;
+        padding: 24px;
+        text-align: center;
+      }
+      .modal h1 { font-size: 24px; color: #ffe066; margin-bottom: 8px; }
+      .modal p { font-size: 14px; color: #e6dac8; line-height: 1.6; margin-bottom: 14px; }
+      .room-row { display: flex; gap: 8px; margin-bottom: 12px; }
+      .room-row input {
+        flex: 1;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 224, 102, 0.4);
+        background: rgba(255, 255, 255, 0.08);
+        color: #fff;
+        font-size: 15px;
+        text-align: center;
+      }
+      #room-code-input { letter-spacing: 2px; text-transform: uppercase; font-weight: 700; }
+      button {
+        cursor: pointer;
+        border: none;
+        border-radius: 10px;
+        padding: 10px 16px;
+        font-size: 14px;
+        font-weight: 700;
+        background: #ffe066;
+        color: #2b2118;
+      }
+      button.secondary { background: rgba(255, 255, 255, 0.14); color: #fff; }
+      .seat-list {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin: 14px 0;
+      }
+      .seat-card {
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 12px;
+        padding: 12px;
+        font-size: 13px;
+      }
+      .seat-card.ready { border-color: #06d6a0; background: rgba(6, 214, 160, 0.12); }
+      .hidden { display: none !important; }
+      #event-toast {
+        position: fixed;
+        top: 96px;
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 22px;
+        font-weight: 800;
+        color: #ffe066;
+        text-shadow: 0 3px 12px rgba(0, 0, 0, 0.65);
+        opacity: 0;
+        transition: opacity 180ms ease;
+        pointer-events: none;
+        z-index: 15;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="canvas-container"></div>
+
+    <div class="hud">
+      <div class="panel">
+        <div class="stat-row">
+          <div>里程 <span id="hud-dist" class="stat-value">0</span>m</div>
+          <div>得分 <span id="hud-score" class="stat-value">0</span></div>
+          <div>坚果 <span id="hud-nuts" class="stat-value">0</span></div>
+        </div>
+        <div class="shields" id="hud-shields"></div>
+      </div>
+
+      <div class="panel" style="text-align: right;">
+        <div style="font-size: 13px; color: #e6dac8;">
+          地图：<strong id="hud-biome">迷你芝士镇</strong> · 房号：<strong id="hud-room">LOCAL</strong>
+        </div>
+        <div style="font-size: 12px; margin-top: 6px; color: #ffd166;">
+          双人合体能量 <span id="hud-synergy-text">0%</span>（满值同按 Shift + Space）
+        </div>
+        <div class="synergy-bar"><div class="synergy-fill" id="hud-synergy-fill"></div></div>
+      </div>
+    </div>
+
+    <div id="event-toast"></div>
+
+    <div class="controls-hint">
+      <div class="role-pill role-a">玩家 A（蓝帽领航鼠）：A/D 或 ←/→ 变道 · Shift 低姿冲刺</div>
+      <div class="role-pill role-b">玩家 B（橙巾弹跳鼠）：Space/W 轻重弹跳 · S 空中下砸</div>
+    </div>
+
+    <div id="overlay">
+      <div class="modal">
+        <h1 id="modal-title">双人共控仓鼠球 · 迷你芝士镇</h1>
+        <p id="modal-desc">
+          两名玩家输入相同房号即可加入同一局：A 控左右变道与低姿钻栏，B 控可变高度弹跳与空中下砸。
+        </p>
+
+        <div id="entry-controls">
+          <div class="room-row">
+            <input id="nickname-input" maxlength="12" placeholder="你的仓鼠昵称" value="布丁鼠" />
+            <input id="room-code-input" maxlength="6" placeholder="房号如 H7K9" value="H7K9" />
+            <button id="btn-random-code" class="secondary" type="button">随机</button>
+          </div>
+          <div style="display: flex; gap: 10px; justify-content: center;">
+            <button id="btn-join-online" type="button">输入房号联机</button>
+            <button id="btn-start-local" class="secondary" type="button">同屏双人试玩</button>
+          </div>
+        </div>
+
+        <div id="online-lobby" class="hidden">
+          <div id="lobby-status" style="font-size: 14px; color: #ffe066; font-weight: 700;"></div>
+          <div class="seat-list" id="seat-list"></div>
+          <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;">
+            <button id="btn-toggle-ready" type="button">点击准备</button>
+            <button id="btn-swap-roles" class="secondary" type="button">互换 A/B 仓鼠</button>
+            <button id="btn-copy-link" class="secondary" type="button">复制房号链接</button>
+            <button id="btn-leave-room" class="secondary" type="button">退出房间</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

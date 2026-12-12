@@ -1,0 +1,245 @@
+import * as THREE from 'three';
+import {
+  GAME_CONSTANTS,
+  type BiomeConfig,
+  type SharedBallState,
+  type SimEvent,
+} from '@hamster/shared';
+import { DualInputController } from '../input/inputController';
+import type { RoomTransport } from '../net/roomTransport';
+import { BallRenderer } from '../render/ballRenderer';
+import { ChunkRenderer } from '../render/chunkRenderer';
+import { MiniCheeseTownThemeFactory } from '../render/themes/cheeseTownTheme';
+import { ThemeRegistry } from '../render/themes/themeFactory';
+
+export interface EngineCallbacks {
+  onHudUpdate?: (state: SharedBallState, biome: BiomeConfig) => void;
+  onSimEvents?: (events: ReadonlyArray<SimEvent>) => void;
+  onGameOver?: (finalState: SharedBallState) => void;
+}
+
+/**
+ * Three.js 前端游戏引擎核心：
+ * - 固定 60Hz 物理步进累加器（与服务端保持一致步长）
+ * - 自动随当前 BiomeConfig 切换天空、雾效与光照配色（支持后续多气候区无缝过渡）
+ * - 动态追尾相机：横向柔和跟随 + 速度 FOV 拉伸 + 受击/下砸镜头震动
+ */
+export class GameEngine {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly ambientLight: THREE.HemisphereLight;
+  private readonly sunLight: THREE.DirectionalLight;
+
+  private readonly themeRegistry = new ThemeRegistry();
+  private readonly chunkRenderer: ChunkRenderer;
+  private readonly ballRenderer = new BallRenderer();
+  private readonly input = new DualInputController();
+
+  private transport: RoomTransport | null = null;
+  private callbacks: EngineCallbacks;
+
+  private rafId = 0;
+  private lastFrameMs = 0;
+  private accumulator = 0;
+  private running = false;
+  private activeBiomeId = '';
+  private cameraShake = 0;
+
+  constructor(container: HTMLElement, callbacks: EngineCallbacks = {}) {
+    this.callbacks = callbacks;
+
+    // 注册 MVP 生态区美术工厂；后续新地图只需在此追加 register()
+    this.themeRegistry.register(new MiniCheeseTownThemeFactory());
+    this.chunkRenderer = new ChunkRenderer(this.themeRegistry);
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(container.clientWidth, container.clientHeight);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(this.renderer.domElement);
+
+    this.camera = new THREE.PerspectiveCamera(
+      62,
+      container.clientWidth / container.clientHeight,
+      0.1,
+      260
+    );
+
+    this.ambientLight = new THREE.HemisphereLight(0xfff6e0, 0x8d6e63, 1.05);
+    this.scene.add(this.ambientLight);
+
+    this.sunLight = new THREE.DirectionalLight(0xffd57a, 1.35);
+    this.sunLight.position.set(14, 26, 18);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
+
+    this.scene.add(this.chunkRenderer.root);
+    this.scene.add(this.ballRenderer.root);
+    this.scene.add(this.ballRenderer.groundIndicators);
+
+    window.addEventListener('resize', this.onResize);
+    (window as any).__HAMSTER_METRICS__ = () => ({
+      geometries: this.renderer.info.memory.geometries,
+      textures: this.renderer.info.memory.textures,
+      drawCalls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+      ...this.chunkRenderer.getStats(),
+      ballZ: this.transport?.state.z ?? 0,
+      ballY: this.transport?.state.y ?? 0,
+      ballX: this.transport?.state.x ?? 0,
+      shield: this.transport?.state.shield ?? 0,
+      mode: this.transport?.session.mode ?? 'NONE',
+    });
+  }
+
+  startSession(transport: RoomTransport): void {
+    this.transport?.disconnect();
+    this.chunkRenderer.clearAll();
+    this.transport = transport;
+    this.input.setActiveRole(transport.session.localRole);
+    this.activeBiomeId = '';
+    this.accumulator = 0;
+    this.running = true;
+
+    this.applyBiomeAtmosphere(transport.getCurrentBiome());
+    this.chunkRenderer.syncChunks(transport.activeChunks, 0);
+    this.ballRenderer.update(transport.state, 0);
+
+    if (!this.rafId) {
+      this.lastFrameMs = performance.now();
+      this.rafId = requestAnimationFrame(this.loop);
+    }
+  }
+
+  restartCurrentSession(): void {
+    if (!this.transport) return;
+    this.chunkRenderer.clearAll();
+    this.transport.restart();
+    this.accumulator = 0;
+    this.running = true;
+  }
+
+  setLocalRole(role: 'A' | 'B' | 'BOTH'): void {
+    this.input.setActiveRole(role);
+  }
+
+  private loop = (nowMs: number): void => {
+    this.rafId = requestAnimationFrame(this.loop);
+    const frameDt = Math.min(0.05, (nowMs - this.lastFrameMs) / 1000);
+    this.lastFrameMs = nowMs;
+
+    if (!this.transport) return;
+
+    if (this.running && this.transport.isSimActive()) {
+      this.accumulator += frameDt;
+      const fixedDt = GAME_CONSTANTS.FIXED_DT;
+      const frameEvents: SimEvent[] = [];
+
+      while (this.accumulator >= fixedDt) {
+        const inputA = this.input.consumeInputA();
+        const inputB = this.input.consumeInputB();
+        const events = this.transport.step(inputA, inputB, fixedDt);
+        frameEvents.push(...events);
+        this.accumulator -= fixedDt;
+      }
+
+      if (frameEvents.length > 0) {
+        this.ballRenderer.handleEvents(frameEvents);
+        this.callbacks.onSimEvents?.(frameEvents);
+
+        for (const ev of frameEvents) {
+          if (ev.type === 'SHIELD_HIT') this.cameraShake = 0.42;
+          else if (ev.type === 'GROUND_POUND_IMPACT') this.cameraShake = 0.18;
+          else if (ev.type === 'GAME_OVER') {
+            if (this.transport.session.mode === 'LOCAL') {
+              this.running = false;
+            }
+            this.callbacks.onGameOver?.(this.transport.state);
+          }
+        }
+      }
+    }
+
+    const biome = this.transport.getCurrentBiome();
+    if (biome.id !== this.activeBiomeId) {
+      this.applyBiomeAtmosphere(biome);
+    }
+
+    this.chunkRenderer.syncChunks(this.transport.activeChunks, frameDt);
+    this.ballRenderer.update(this.transport.state, frameDt);
+    this.updateCamera(this.transport.state, frameDt);
+    this.callbacks.onHudUpdate?.(this.transport.state, biome);
+
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  private applyBiomeAtmosphere(biome: BiomeConfig): void {
+    this.activeBiomeId = biome.id;
+    this.scene.background = new THREE.Color(biome.palette.skyHex);
+    this.scene.fog = new THREE.Fog(
+      biome.palette.fogHex,
+      biome.palette.fogNear,
+      biome.palette.fogFar
+    );
+    this.ambientLight.color.set(biome.palette.ambientHex);
+    this.sunLight.color.set(biome.palette.sunHex);
+  }
+
+  private updateCamera(state: SharedBallState, dt: number): void {
+    const worldZ = -state.z;
+    const targetCamX = state.x * 0.58;
+    const targetCamY = 4.9 + state.y * 0.42;
+    const targetCamZ = worldZ + 8.6;
+
+    const smooth = 1 - Math.exp(-8 * dt);
+    this.camera.position.x += (targetCamX - this.camera.position.x) * smooth;
+    this.camera.position.y += (targetCamY - this.camera.position.y) * smooth;
+    this.camera.position.z = targetCamZ;
+
+    // 速度感动态 FOV 拉伸
+    const targetFov = 62 + Math.max(0, state.speed - 18) * 0.75;
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
+      this.camera.updateProjectionMatrix();
+    }
+
+    // 受击/下砸微震动
+    let shakeX = 0;
+    let shakeY = 0;
+    if (this.cameraShake > 0.01) {
+      shakeX = (Math.random() - 0.5) * this.cameraShake;
+      shakeY = (Math.random() - 0.5) * this.cameraShake;
+      this.cameraShake *= Math.exp(-9 * dt);
+    }
+
+    this.camera.lookAt(
+      state.x * 0.45 + shakeX,
+      1.35 + state.y * 0.35 + shakeY,
+      worldZ - 14
+    );
+
+    // 平行光阴影跟随仓鼠球向前移动
+    this.sunLight.position.set(state.x + 14, 24, worldZ + 16);
+    this.sunLight.target.position.set(state.x, 0, worldZ - 10);
+  }
+
+  private onResize = (): void => {
+    const parent = this.renderer.domElement.parentElement;
+    if (!parent) return;
+    this.camera.aspect = parent.clientWidth / parent.clientHeight;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(parent.clientWidth, parent.clientHeight);
+  };
+
+  dispose(): void {
+    cancelAnimationFrame(this.rafId);
+    window.removeEventListener('resize', this.onResize);
+    this.input.dispose();
+    this.transport?.disconnect();
+    this.renderer.dispose();
+  }
+}

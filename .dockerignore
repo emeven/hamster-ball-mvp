@@ -1,0 +1,11 @@
+.git
+.github
+node_modules
+**/node_modules
+**/dist
+.vite
+tests
+*.log
+.env
+.env.*
+.DS_Store

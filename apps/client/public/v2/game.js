@@ -1,8 +1,9 @@
 import * as T from './three.module.min.js';
 const $=id=>document.getElementById(id), show=(id,on)=>$(id).hidden=!on;
 const scene=new T.Scene(),cam=new T.PerspectiveCamera(47,1,.08,85);
+import {lite} from './lite.js';
 let renderer;
-try{renderer=new T.WebGLRenderer({antialias:true})}catch(err){$('keys').textContent='请开启浏览器硬件加速并使用支持 WebGL 2 的设备';throw err}
+try{renderer=new T.WebGLRenderer({antialias:true})}catch(err){renderer=lite();$('keys').textContent='轻量模式 · 一起滚到终点！'}
 document.body.appendChild(renderer.domElement);
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));
 scene.background=new T.Color(0xb8e5ed);scene.fog=new T.Fog(0xffefd9,20,49);
@@ -79,7 +80,7 @@ function frame(now){
  const h=live?+ $('zoom').value:6.3, dist=h*Math.max(1,.84/cam.aspect),ang=(live?+$('angle').value:32)*Math.PI/180;
  const y=Math.max(0,s.y-1)*.6,x=s.x*.82;
  cam.position.set(x,y+dist*Math.sin(ang)+.8,s.z+dist*Math.cos(ang));cam.lookAt(x,y+1,s.z-(live?2.45:1.14));
- renderer.render(scene,cam);
+ renderer.render(scene,cam,s,live);
  if(live){
   const p=Math.max(0,-s.z);
   $('place').textContent=(p<26?'早餐大街':p<44?'飞跃断桥':p<65?'巨爪广场':'避难所')+' · '+Math.max(0,Math.ceil(85-p))+' m';

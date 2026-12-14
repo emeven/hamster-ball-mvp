@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,6 +29,7 @@ export async function startHamsterServer(
   const app = express();
   app.use(cors());
   app.use(express.json());
+  createRequire(import.meta.url)('./rooms.cjs')(app);
 
   app.get('/health', (_req, res) => {
     void matchMaker

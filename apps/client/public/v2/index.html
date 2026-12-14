@@ -1,0 +1,22 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>鼠鼠大逃亡 · 吱吱镇</title>
+<style>
+*{box-sizing:border-box;touch-action:none;user-select:none}body{margin:0;overflow:hidden;background:#bce3e1;color:#442d30;font: bold clamp(13px,1.7vh,18px) system-ui,sans-serif}canvas{display:block}button,input{font:inherit;color:inherit;border:none;border-radius:40px;padding:.78em 1.3em;background:#fff8e5;box-shadow:0 4px 0 #55302e44;cursor:pointer}button:hover{filter:brightness(1.06)}button:active{transform:translateY(3px)}[hidden]{display:none!important}
+#menu,#hud,#end,#note,#debug{position:fixed;z-index:2}#menu,#end{top:6%;left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap}h1{font-size:clamp(38px,8vh,85px);letter-spacing:.035em;margin:0 0 .15em;line-height:1.26;font-weight:1000;color:#fff4c6;-webkit-text-stroke:.115em #663830;paint-order:stroke fill;text-shadow:0 .11em #974838,0 .14em #663830}
+.tag{display:inline-block;color:#fff9df;background:#18766a;letter-spacing:.13em;border-radius:24px;padding:.4em 1.2em;transform:rotate(-3deg)}#keys,#note{left:50%;transform:translateX(-50%);white-space:nowrap;border-radius:32px;padding:.62em 1.1em;background:#422e31df;color:white;position:fixed;bottom:4%;z-index:2}
+.hot{background:#ffcb53;box-shadow:0 4px #bd7339}#hud{top:3%;left:3%;width:94%;display:flex;align-items:center;justify-content:space-between;gap:8px}#route,#home{background:#fff9e9;border-radius:32px;padding:.62em 1em}#route{min-width:28%;text-align:center}progress{accent-color:#069486;width:100%;display:block;height:9px}#end{background:#fff8e6;border-radius:26px;padding:1em 2em;box-shadow:0 6px #633d36}#end h2{margin:0}#link{width:45vw;user-select:all}#debug{top:16%;left:2%;background:#fffe;padding:12px;border-radius:16px;font-size:12px}#debug input{padding:0;vertical-align:middle}
+.joy{position:fixed;bottom:5%;border:3px solid white;border-radius:100%;width:min(25vw,24vh);aspect-ratio:1;background:#fff6;z-index:3}.joy i{position:absolute;width:48%;height:48%;top:26%;left:26%;background:#ff9255;border:3px solid white;border-radius:50%}#j1{left:4%}#j2{right:4%}#j2 i{background:#66cafa}#note{bottom:6%;font-size:.94em}#tray{display:flex;gap:9px;justify-content:center}#guide{font-size:.85em}
+@media(max-width:520px){#tray{gap:5px}button{padding:.7em .84em}#route{min-width:32%}#note{bottom:21%}}
+</style>
+<div id="menu"><span class="tag">吱吱镇　·　早餐大街</span><h1>鼠鼠大逃亡</h1>
+<div id="tray"><button class="hot" id="solo">单人试跑</button><button id="local">同机双人</button><button id="online">邀请好友</button></div>
+<div id="waiting" hidden><button id="status">连接中…</button> <button id="back">返回</button><p><input id="link" readonly hidden></p></div></div>
+<div id="keys">一颗球，两只鼠　·　一起滚到终点！</div>
+<div id="hud" hidden><button id="home">‹ 返回</button><div id="route"><span id="place"></span><progress max="85" value="0"></progress></div><button id="again">↻ 重开</button></div>
+<div id="note" hidden></div>
+<div class="joy" id="j1" hidden><i></i></div><div class="joy" id="j2" hidden><i></i></div>
+<div id="end" hidden><h2>两鼠平安！</h2><p id="stats"></p><button id="replay" class="hot">再跑一局</button></div>
+<div id="debug" hidden><div id="perf"></div>镜头距离 <input type="range" id="zoom" min="6" max="14" value="9"><br>俯视角度 <input type="range" id="angle" min="30" max="65" value="46"></div>
+<script src="sim.js"></script><script src="ball.js"></script><script src="town.js"></script><script src="net.js"></script>
+<script type="module" src="game.js" onerror="document.querySelector('#keys').textContent='资源加载失败，请刷新页面'"></script></html>

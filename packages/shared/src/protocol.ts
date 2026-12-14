@@ -174,3 +174,12 @@ export function createInitialBallState(baseRunSpeed: number): SharedBallState {
     lastAckSeqB: 0,
   };
 }
+
+/** Tick and input receipts refer to completed fixed steps, never socket arrival. */
+export interface BallSnapshot extends SharedBallState {
+  serverTick: number;
+  ackTickA: number;
+  ackTickB: number;
+  jumpHeld: boolean;
+  tickMs: number;
+}

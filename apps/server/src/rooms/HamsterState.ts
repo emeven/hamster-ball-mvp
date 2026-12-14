@@ -1,5 +1,5 @@
 import { MapSchema, Schema, type } from '@colyseus/schema';
-import type { BallActionState, PlayerRole, RoomPhase, SharedBallState } from '@hamster/shared';
+import type { BallActionState, BallSnapshot, LaneIndex, PlayerRole, RoomPhase, SharedBallState } from '@hamster/shared';
 
 export class PlayerSeatSchema extends Schema {
   @type('string') sessionId: string = '';
@@ -9,10 +9,10 @@ export class PlayerSeatSchema extends Schema {
   @type('boolean') connected: boolean = true;
 }
 
-export class BallSyncSchema extends Schema {
+export class BallSyncSchema extends Schema implements BallSnapshot {
   @type('number') z: number = 0;
   @type('number') speed: number = 18;
-  @type('int8') targetLane: number = 0;
+  @type('int8') targetLane: LaneIndex = 0;
   @type('number') x: number = 0;
   @type('number') vx: number = 0;
   @type('number') y: number = 0;
@@ -27,11 +27,29 @@ export class BallSyncSchema extends Schema {
   @type('boolean') alive: boolean = true;
   @type('number') invincibleTimer: number = 0;
   @type('number') goldenTimer: number = 0;
-  @type('int8') intentADirection: number = 0;
+  @type('int8') intentADirection: LaneIndex = 0;
   @type('number') intentATimer: number = 0;
   @type('boolean') intentBActive: boolean = false;
   @type('uint32') lastAckSeqA: number = 0;
   @type('uint32') lastAckSeqB: number = 0;
+
+  @type('uint32') serverTick = 0;
+  @type('uint32') ackTickA = 0;
+  @type('uint32') ackTickB = 0;
+  @type('boolean') jumpHeld = false;
+  @type('number') tickMs = 0;
+  @type('number') nutsTowardRepair = 0;
+  @type('number') dashTimer = 0;
+  @type('number') dashCooldown = 0;
+  @type('number') jumpHoldTimer = 0;
+  @type('number') coyoteTimer = 0;
+  @type('number') jumpBufferTimer = 0;
+  @type('number') laneBufferDelta: LaneIndex = 0;
+  @type('number') laneBufferTimer = 0;
+  @type('number') refractWindowTimer = 0;
+  @type('number') refractBoostTimer = 0;
+  @type('number') syncReadyTimerA = 0;
+  @type('number') syncReadyTimerB = 0;
 
   syncFromShared(src: SharedBallState): void {
     this.z = Number(src.z.toFixed(3));
@@ -54,6 +72,18 @@ export class BallSyncSchema extends Schema {
     this.intentADirection = src.intentADirection;
     this.intentATimer = Number(src.intentATimer.toFixed(2));
     this.intentBActive = src.intentBActive;
+    this.nutsTowardRepair = src.nutsTowardRepair;
+    this.dashTimer = src.dashTimer;
+    this.dashCooldown = src.dashCooldown;
+    this.jumpHoldTimer = src.jumpHoldTimer;
+    this.coyoteTimer = src.coyoteTimer;
+    this.jumpBufferTimer = src.jumpBufferTimer;
+    this.laneBufferDelta = src.laneBufferDelta;
+    this.laneBufferTimer = src.laneBufferTimer;
+    this.refractWindowTimer = src.refractWindowTimer;
+    this.refractBoostTimer = src.refractBoostTimer;
+    this.syncReadyTimerA = src.syncReadyTimerA;
+    this.syncReadyTimerB = src.syncReadyTimerB;
     this.lastAckSeqA = src.lastAckSeqA;
     this.lastAckSeqB = src.lastAckSeqB;
   }

@@ -57,14 +57,14 @@ export class HamsterRoom extends Room<{ state: HamsterRoomState }> {
     return bucket.count <= 120;
   }
 
-  // 在 60Hz 步进之间缓冲双方脉冲输入，避免两次 Tick 之间吞键
-  private queuedInputA: PlayerAInput = { seq: 0, laneDelta: 0, dashPressed: false };
-  private queuedInputB: PlayerBInput = {
-    seq: 0,
-    jumpPressed: false,
-    jumpHeld: false,
-    fastFallPressed: false,
-  };
+  // Preserve edge order when several WebSocket messages arrive in one tick.
+  private inputsA: PlayerAInput[] = [];
+  private inputsB: PlayerBInput[] = [];
+
+  private accepts(seq: unknown, queue: { seq: number }[], ack: number): seq is number {
+    return typeof seq === 'number' && Number.isInteger(seq) && seq <= 0xffffffff &&
+      seq > (queue.at(-1)?.seq ?? ack) && queue.length < 24;
+  }
 
   async onCreate(options: HamsterCreateOptions): Promise<void> {
     if (options.roomCode) {
@@ -220,6 +220,12 @@ export class HamsterRoom extends Room<{ state: HamsterRoomState }> {
       this.tryStartCountdown();
     });
 
+    this.onMessage('net_ping', (client, stamp: unknown) => {
+      if (typeof stamp === 'number' && Number.isFinite(stamp) && this.allowMessage(client.sessionId)) {
+        client.send('net_pong', stamp);
+      }
+    });
+
     // 4. 玩家 A 水平输入（严格校验角色权限）
     this.onMessage('input_a', (client, payload: unknown) => {
       if (this.state.phase !== 'RUNNING' && this.state.phase !== 'COUNTDOWN') return;
@@ -229,22 +235,12 @@ export class HamsterRoom extends Room<{ state: HamsterRoomState }> {
       const seat = this.state.players.get(client.sessionId);
       if (!seat || seat.role !== 'A') return;
 
-      const seq =
-        typeof p.seq === 'number' && Number.isFinite(p.seq)
-          ? p.seq
-          : this.queuedInputA.seq + 1;
-      const laneDelta =
-        p.laneDelta === -1 || p.laneDelta === 1 ? p.laneDelta : 0;
-
-      if (seq >= this.queuedInputA.seq) {
-        this.queuedInputA.seq = seq;
-      }
-      if (laneDelta !== 0) {
-        this.queuedInputA.laneDelta = laneDelta;
-      }
-      if (p.dashPressed === true) {
-        this.queuedInputA.dashPressed = true;
-      }
+      if (!this.accepts(p.seq, this.inputsA, this.simState.lastAckSeqA)) return;
+      this.inputsA.push({
+        seq: p.seq,
+        laneDelta: p.laneDelta === -1 || p.laneDelta === 1 ? p.laneDelta : 0,
+        dashPressed: p.dashPressed === true,
+      });
     });
 
     // 5. 玩家 B 垂直输入（严格校验角色权限）
@@ -256,22 +252,13 @@ export class HamsterRoom extends Room<{ state: HamsterRoomState }> {
       const seat = this.state.players.get(client.sessionId);
       if (!seat || seat.role !== 'B') return;
 
-      const seq =
-        typeof p.seq === 'number' && Number.isFinite(p.seq)
-          ? p.seq
-          : this.queuedInputB.seq + 1;
-      if (seq >= this.queuedInputB.seq) {
-        this.queuedInputB.seq = seq;
-      }
-      if (p.jumpPressed === true) {
-        this.queuedInputB.jumpPressed = true;
-      }
-      if (typeof p.jumpHeld === 'boolean') {
-        this.queuedInputB.jumpHeld = p.jumpHeld;
-      }
-      if (p.fastFallPressed === true) {
-        this.queuedInputB.fastFallPressed = true;
-      }
+      if (!this.accepts(p.seq, this.inputsB, this.simState.lastAckSeqB)) return;
+      this.inputsB.push({
+        seq: p.seq,
+        jumpPressed: p.jumpPressed === true,
+        jumpHeld: p.jumpHeld === true,
+        fastFallPressed: p.fastFallPressed === true,
+      });
     });
   }
 
@@ -332,23 +319,22 @@ export class HamsterRoom extends Room<{ state: HamsterRoomState }> {
     const fixedDt = GAME_CONSTANTS.FIXED_DT;
 
     while (this.simAccumulator >= fixedDt) {
-      const inputA: PlayerAInput = {
-        seq: this.queuedInputA.seq,
-        laneDelta: this.queuedInputA.laneDelta,
-        dashPressed: this.queuedInputA.dashPressed,
+      const started = performance.now();
+      const ball = this.state.ball;
+      ball.serverTick++;
+      // Do not overwrite a lane change still in the physics input buffer.
+      const nextA = this.simState.laneBufferDelta && this.inputsA[0]?.laneDelta
+        ? undefined : this.inputsA.shift();
+      const nextB = this.inputsB.shift();
+      if (nextA) ball.ackTickA = ball.serverTick;
+      if (nextB) {
+        ball.ackTickB = ball.serverTick;
+        ball.jumpHeld = nextB.jumpHeld;
+      }
+      const inputA: PlayerAInput = nextA ?? { seq: 0, laneDelta: 0, dashPressed: false };
+      const inputB = nextB ?? {
+        seq: 0, jumpPressed: false, jumpHeld: ball.jumpHeld, fastFallPressed: false,
       };
-      const inputB: PlayerBInput = {
-        seq: this.queuedInputB.seq,
-        jumpPressed: this.queuedInputB.jumpPressed,
-        jumpHeld: this.queuedInputB.jumpHeld,
-        fastFallPressed: this.queuedInputB.fastFallPressed,
-      };
-
-      // 脉冲字段每次步进后清空，jumpHeld 保持直到松键
-      this.queuedInputA.laneDelta = 0;
-      this.queuedInputA.dashPressed = false;
-      this.queuedInputB.jumpPressed = false;
-      this.queuedInputB.fastFallPressed = false;
 
       const biome = this.director.getBiomeAtDistance(this.simState.z);
       this.state.biomeId = biome.id;
@@ -362,6 +348,8 @@ export class HamsterRoom extends Room<{ state: HamsterRoomState }> {
 
       this.ensureAheadChunks();
       this.simAccumulator -= fixedDt;
+      // Sample the cost of simulation + chunk generation, excluding socket I/O.
+      ball.tickMs = Math.round((performance.now() - started) * 1000) / 1000;
 
       if (events.length > 0) {
         this.broadcast('sim_events', events);
@@ -386,13 +374,10 @@ export class HamsterRoom extends Room<{ state: HamsterRoomState }> {
     this.simState = createInitialBallState(
       this.director.getBiomeAtDistance(0).physicsModifiers.baseRunSpeed
     );
-    this.queuedInputA = { seq: 0, laneDelta: 0, dashPressed: false };
-    this.queuedInputB = {
-      seq: 0,
-      jumpPressed: false,
-      jumpHeld: false,
-      fastFallPressed: false,
-    };
+    this.inputsA.length = this.inputsB.length = 0;
+    const ball = this.state.ball;
+    ball.serverTick = ball.ackTickA = ball.ackTickB = ball.tickMs = 0;
+    ball.jumpHeld = false;
     this.ensureAheadChunks();
     this.state.ball.syncFromShared(this.simState);
   }

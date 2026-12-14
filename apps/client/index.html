@@ -157,6 +157,25 @@
         pointer-events: none;
         z-index: 15;
       }
+      #performance-panel {
+        position: fixed;
+        bottom: max(12px, env(safe-area-inset-bottom));
+        left: 12px;
+        z-index: 25;
+        pointer-events: none;
+        color: #fff6de;
+        background: rgba(25, 21, 21, .91);
+        border: 1px solid #ffe06655;
+        border-radius: 12px;
+        padding: 10px 14px;
+        font: 12px/1.55 system-ui, sans-serif;
+      }
+      #performance-panel strong { color: #ffe066; letter-spacing: .08em; }
+      #performance-panel dl { display: grid; grid-template-columns: 1fr auto; gap: 1px 18px; margin: 5px 0 0; }
+      #performance-panel dd { margin: 0; text-align: right; color: #91efe5; font: bold 12px/1.55 monospace; }
+      @media (max-height: 520px) {
+        #performance-panel { transform: scale(.8); transform-origin: left bottom; }
+      }
     </style>
   </head>
   <body>
@@ -189,6 +208,22 @@
       <div class="role-pill role-a">玩家 A（蓝帽领航鼠）：A/D 或 ←/→ 变道 · Shift 低姿冲刺</div>
       <div class="role-pill role-b">玩家 B（橙巾弹跳鼠）：Space/W 轻重弹跳 · S 空中下砸</div>
     </div>
+
+    <aside id="performance-panel" hidden aria-label="性能监控">
+      <strong>性能监控 · F3</strong>
+      <dl>
+        <dt>帧率 FPS</dt><dd>—</dd>
+        <dt>帧耗时 P95 / ms</dt><dd>—</dd>
+        <dt>绘制调用</dt><dd>—</dd>
+        <dt>往返 RTT / ms</dt><dd>—</dd>
+        <dt>快照抖动 / ms</dt><dd>—</dd>
+        <dt>快照频率 / Hz</dt><dd>—</dd>
+        <dt>距上次快照 / ms</dt><dd>—</dd>
+        <dt>预测误差 / m</dt><dd>—</dd>
+        <dt>待确认输入</dt><dd>—</dd>
+        <dt>服务端步进 / ms</dt><dd>—</dd>
+      </dl>
+    </aside>
 
     <div id="overlay">
       <div class="modal">

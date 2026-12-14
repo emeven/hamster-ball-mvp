@@ -2,12 +2,11 @@ import { Client, type Room } from '@colyseus/sdk';
 import {
   BiomeDirector,
   ChunkGenerator,
-  GAME_CONSTANTS,
+  type BallSnapshot,
   createInitialBallState,
   stepBallSimulation,
   type ActiveChunk,
   type BiomeConfig,
-  type LaneIndex,
   type PlayerAInput,
   type PlayerBInput,
   type PlayerRole,
@@ -15,6 +14,7 @@ import {
   type SharedBallState,
   type SimEvent,
 } from '@hamster/shared';
+import { OnlineMotion } from './onlineMotion';
 
 export interface RoomPlayerView {
   sessionId: string;
@@ -47,6 +47,8 @@ export interface RoomTransport {
   readonly state: SharedBallState;
   readonly activeChunks: ReadonlyArray<ActiveChunk>;
   isSimActive(): boolean;
+  renderFrame?(now: number, dt: number): void;
+  metrics?(now: number): ReturnType<OnlineMotion['metrics']> & { rttMs: number | null };
   getCurrentBiome(): BiomeConfig;
   step(inputA: PlayerAInput, inputB: PlayerBInput, dt: number): SimEvent[];
   restart(newSeed?: number): void;
@@ -150,11 +152,15 @@ export interface OnlineTransportCallbacks {
  * 真实 Colyseus 联机适配器：
  * 1. 通过 POST /api/room/enter 提交相同房间号获取原子席位票据
  * 2. 使用 @colyseus/sdk 建立 WebSocket 实时增量同步
- * 3. 本端对自己负责的轴做零延迟本地预测，对队友轴做 50ms 阻尼插值，超 0.35m 平滑纠偏
+ * 3. 按 serverTick 对账并重放未确认的操作，显示层单独对队友轴插值
  */
 export class ColyseusRoomTransport implements RoomTransport {
   readonly session: RoomSessionInfo;
-  readonly state: SharedBallState;
+  get state(): SharedBallState { return this.motion.view; }
+  private motion: OnlineMotion;
+  private pingAt = -Infinity;
+  private rttMs: number | null = null;
+  private lobbyKey = '';
   activeChunks: ActiveChunk[] = [];
 
   private readonly room: Room<any>;
@@ -163,7 +169,6 @@ export class ColyseusRoomTransport implements RoomTransport {
   private callbacks: OnlineTransportCallbacks;
 
   private phase: RoomPhase = 'LOBBY';
-  private lastJumpHeldSent = false;
   private pendingServerEvents: SimEvent[] = [];
 
   private constructor(
@@ -182,9 +187,7 @@ export class ColyseusRoomTransport implements RoomTransport {
       localRole: initialRole,
     };
     this.generator = new ChunkGenerator(initialSeed, this.director);
-    this.state = createInitialBallState(
-      this.director.getBiomeAtDistance(0).physicsModifiers.baseRunSpeed
-    );
+    this.motion = new OnlineMotion(this.director);
     this.ensureAheadChunks();
     this.bindRoomEvents();
     if (this.room.state?.players?.size > 0) {
@@ -252,21 +255,10 @@ export class ColyseusRoomTransport implements RoomTransport {
       return events;
     }
 
-    const role = this.session.localRole;
-    const biome = this.getCurrentBiome();
+    const cmd = this.motion.step(this.session.localRole === 'B' ? 'B' : 'A', inputA, inputB);
+    if (cmd?.a) this.room.send('input_a', cmd.a);
+    if (cmd?.b) this.room.send('input_b', cmd.b);
 
-    // 1. 仅上报自己职责轴的输入包
-    if (role === 'A' && (inputA.laneDelta !== 0 || inputA.dashPressed)) {
-      this.room.send('input_a', inputA);
-    } else if (role === 'B') {
-      const heldChanged = inputB.jumpHeld !== this.lastJumpHeldSent;
-      if (inputB.jumpPressed || inputB.fastFallPressed || heldChanged) {
-        this.lastJumpHeldSent = inputB.jumpHeld;
-        this.room.send('input_b', inputB);
-      }
-    }
-
-    // 2. 分轴本地零延迟预测
     // 联机模式下碰撞与道具消耗严格以服务端权威为准，本端仅做自由运动预测与滚筒视觉推进
     for (const chunk of this.activeChunks) {
       for (const obs of chunk.obstacles) {
@@ -278,63 +270,21 @@ export class ColyseusRoomTransport implements RoomTransport {
       }
     }
 
-    stepBallSimulation(
-      this.state,
-      role === 'A' ? inputA : { seq: 0, laneDelta: 0, dashPressed: false },
-      role === 'B'
-        ? inputB
-        : { seq: 0, jumpPressed: false, jumpHeld: false, fastFallPressed: false },
-      {
-        dt,
-        targetRunSpeed: this.director.getTargetRunSpeed(this.state.z),
-        physics: biome.physicsModifiers,
-        activeChunks: [],
-      }
-    );
-
-    // 3. 与服务端 30Hz 增量状态快照平滑对账
-    const srvBall = this.room.state?.ball;
-    if (srvBall) {
-      const partnerAlpha = 1 - Math.exp(-20 * dt); // ~50ms 队友轴插值
-      const reconcileAlpha = 1 - Math.exp(-12 * dt);
-
-      if (role === 'A') {
-        if (Math.abs(this.state.x - srvBall.x) > 0.35) {
-          this.state.x += (srvBall.x - this.state.x) * reconcileAlpha;
-        }
-        this.state.y += (srvBall.y - this.state.y) * partnerAlpha;
-        this.state.vy = srvBall.vy;
-        this.state.grounded = srvBall.grounded;
-      } else {
-        this.state.x += (srvBall.x - this.state.x) * partnerAlpha;
-        this.state.vx = srvBall.vx;
-        this.state.targetLane = srvBall.targetLane as LaneIndex;
-        if (Math.abs(this.state.y - srvBall.y) > 0.35) {
-          this.state.y += (srvBall.y - this.state.y) * reconcileAlpha;
-        }
-      }
-
-      this.state.z += (srvBall.z - this.state.z) * reconcileAlpha;
-      if (Math.abs(this.state.z - srvBall.z) > 2.5) {
-        this.state.z = srvBall.z;
-      }
-      this.state.speed = srvBall.speed;
-      this.state.action = srvBall.action;
-      this.state.shield = srvBall.shield;
-      this.state.nuts = srvBall.nuts;
-      this.state.synergy = srvBall.synergy;
-      this.state.score = srvBall.score;
-      this.state.comboCount = srvBall.comboCount;
-      this.state.alive = srvBall.alive;
-      this.state.invincibleTimer = srvBall.invincibleTimer;
-      this.state.goldenTimer = srvBall.goldenTimer;
-      this.state.intentADirection = srvBall.intentADirection as -1 | 0 | 1;
-      this.state.intentATimer = srvBall.intentATimer;
-      this.state.intentBActive = srvBall.intentBActive;
-    }
-
     this.ensureAheadChunks();
     return events;
+  }
+
+  renderFrame(now: number, dt: number): void {
+    if (!this.isSimActive()) return;
+    this.motion.render(this.session.localRole === 'B' ? 'B' : 'A', now, dt);
+    if (now - this.pingAt >= 1000) {
+      this.pingAt = performance.now();
+      this.room.send('net_ping', this.pingAt);
+    }
+  }
+
+  metrics(now: number) {
+    return { ...this.motion.metrics(now), rttMs: this.rttMs };
   }
 
   restart(newSeed = this.session.mapSeed): void {
@@ -346,6 +296,9 @@ export class ColyseusRoomTransport implements RoomTransport {
   }
 
   private bindRoomEvents(): void {
+    this.room.onMessage('net_pong', (stamp: number) => {
+      if (stamp === this.pingAt) this.rttMs = Math.max(0, performance.now() - stamp);
+    });
     this.room.onMessage('seat_assigned', (msg: { role: PlayerRole }) => {
       if (msg?.role === 'A' || msg?.role === 'B') {
         this.session.localRole = msg.role;
@@ -412,22 +365,21 @@ export class ColyseusRoomTransport implements RoomTransport {
         }
       }
 
+      const resumed = this.phase === 'PAUSED' && nextPhase === 'RUNNING';
       this.phase = nextPhase;
-      if (state.ball && (nextPhase === 'FINISHED' || nextPhase === 'PAUSED' || document.hidden)) {
-        this.state.z = state.ball.z;
-        this.state.x = state.ball.x;
-        this.state.y = state.ball.y;
-        this.state.speed = state.ball.speed;
-        this.state.shield = state.ball.shield;
-        this.state.nuts = state.ball.nuts;
-        this.state.synergy = state.ball.synergy;
-        this.state.score = state.ball.score;
-        this.state.alive = state.ball.alive;
+      if (state.ball && (nextPhase === 'RUNNING' || nextPhase === 'FINISHED' || nextPhase === 'PAUSED')) {
+        this.motion.receive(
+          state.ball.toJSON() as BallSnapshot,
+          this.session.localRole === 'B' ? 'B' : 'A', performance.now(),
+          nextPhase !== 'RUNNING' || resumed || document.hidden);
       }
-      this.emitLobbySnapshot();
+      if (nextPhase !== 'RUNNING' || resumed || this.lobbyKey !== 'RUNNING') {
+        this.emitLobbySnapshot();
+      }
     });
 
     this.room.onLeave((code) => {
+      this.phase = 'LOBBY';
       this.callbacks.onDisconnected?.(`连接已断开 (code=${code})`);
     });
   }
@@ -460,6 +412,11 @@ export class ColyseusRoomTransport implements RoomTransport {
         ? 'RUNNING'
         : ((state.phase as RoomPhase) ?? this.phase ?? 'LOBBY');
 
+    const key = effectivePhase === 'RUNNING' ? 'RUNNING' :
+      JSON.stringify([effectivePhase, Math.ceil(state.countdownSec), state.pausedReason,
+        state.mapSeed, this.session.localRole, players]);
+    if (key === this.lobbyKey) return;
+    this.lobbyKey = key;
     this.callbacks.onLobbyChange?.({
       roomCode: state.roomCode || this.session.roomCode,
       phase: effectivePhase,
@@ -475,10 +432,10 @@ export class ColyseusRoomTransport implements RoomTransport {
     this.session.mapSeed = seed;
     this.generator = new ChunkGenerator(seed, this.director);
     this.activeChunks = [];
-    const fresh = createInitialBallState(
-      this.director.getBiomeAtDistance(0).physicsModifiers.baseRunSpeed
-    );
-    Object.assign(this.state, fresh);
+    this.motion = new OnlineMotion(this.director);
+    this.pendingServerEvents = [];
+    this.pingAt = -Infinity;
+    this.rttMs = null;
     this.ensureAheadChunks();
   }
 
@@ -505,9 +462,3 @@ export class ColyseusRoomTransport implements RoomTransport {
     }
   }
 }
-
-export const SYNC_TUNING = {
-  SERVER_SIM_HZ: 1 / GAME_CONSTANTS.FIXED_DT,
-  SERVER_PATCH_HZ: 30,
-  RECONCILE_THRESHOLD_METERS: 0.35,
-} as const;

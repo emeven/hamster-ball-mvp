@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright
 
 TARGET_URL = os.environ.get(
     "HAMSTER_URL",
-    "https://2567-iafv1arve6rqcffurtkzu-75fad247.us5.manus.computer",
+    "http://127.0.0.1:2567",
 )
 CHROMIUM_BIN = os.environ.get("CHROMIUM_BIN", "/usr/bin/chromium")
 
@@ -53,6 +53,11 @@ def main() -> None:
         p2.click("#btn-join-online")
         p2.wait_for_selector("#online-lobby:not(.hidden)", timeout=12000)
 
+        p1.keyboard.press("F3")
+        p1.wait_for_selector("#performance-panel:not([hidden])")
+        p1.wait_for_function("document.querySelector('#performance-panel dd').textContent !== '—'")
+        p1.keyboard.press("F3")
+        assert p1.locator("#performance-panel").is_hidden()
         p1.click("#btn-swap-roles")
         time.sleep(0.25)
         # 回归验证：点击“互换角色”后按空格键不得误触按钮再次互换
@@ -73,6 +78,12 @@ def main() -> None:
         p2.keyboard.press("KeyD")
         p1.keyboard.press("Space")
         time.sleep(0.7)
+        for page in (p1, p2):
+            page.wait_for_function("""() => {
+              const m = window.__HAMSTER_METRICS__();
+              return m.rttMs != null && m.serverTick > 0 && m.snapshotHz > 0 &&
+                m.pendingInputs === 0 && Math.abs(m.ballX - 2.6) < 0.05;
+            }""", timeout=5000)
         m1_mid = p1.evaluate("window.__HAMSTER_METRICS__()")
         m2_mid = p2.evaluate("window.__HAMSTER_METRICS__()")
 

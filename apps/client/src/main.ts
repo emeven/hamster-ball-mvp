@@ -59,13 +59,18 @@ function showToast(text: string): void {
   }, 1200);
 }
 
+const dots = Array.from({ length: GAME_CONSTANTS.MAX_SHIELD }, () =>
+  hudShields.appendChild(document.createElement('div')));
+let shields = -1;
+
 function renderShieldDots(count: number): void {
-  hudShields.innerHTML = '';
-  for (let i = 0; i < GAME_CONSTANTS.MAX_SHIELD; i++) {
-    const dot = document.createElement('div');
-    dot.className = i < count ? 'shield-dot' : 'shield-dot broken';
-    hudShields.appendChild(dot);
-  }
+  if (count === shields) return;
+  shields = count;
+  dots.forEach((dot, i) => { dot.className = i < count ? 'shield-dot' : 'shield-dot broken'; });
+}
+
+function updateText(el: HTMLElement, text: string): void {
+  if (el.textContent !== text) el.textContent = text;
 }
 
 function handleToastEvents(events: ReadonlyArray<SimEvent>): void {
@@ -84,12 +89,13 @@ function createEngine(): GameEngine {
     container,
     {
       onHudUpdate: (state, biome) => {
-        hudDist.textContent = String(Math.floor(state.z));
-        hudScore.textContent = String(state.score);
-        hudNuts.textContent = String(state.nuts);
-        hudBiome.textContent = biome.displayName;
-        hudSynergyText.textContent = `${Math.floor(state.synergy)}%`;
-        hudSynergyFill.style.width = `${Math.min(100, state.synergy)}%`;
+        updateText(hudDist, String(Math.floor(state.z)));
+        updateText(hudScore, String(state.score));
+        updateText(hudNuts, String(state.nuts));
+        updateText(hudBiome, biome.displayName);
+        const percent = `${Math.floor(Math.min(100, state.synergy))}%`;
+        updateText(hudSynergyText, percent);
+        if (hudSynergyFill.style.width !== percent) hudSynergyFill.style.width = percent;
         renderShieldDots(state.shield);
       },
       onSimEvents: handleToastEvents,

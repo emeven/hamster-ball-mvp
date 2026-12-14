@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { startHamsterServer } from '../apps/server/src/index';
+import { ColyseusRoomTransport } from '../apps/client/src/net/roomTransport';
+
+// Exercise both production transport instances, including the SDK decoder.
+// Only the page visibility flag is needed outside a browser.
+Object.defineProperty(globalThis, 'document', { value: { hidden: false }, configurable: true });
+const server = await startHamsterServer(0);
+const base = 'http://127.0.0.1:' + server.port;
+const clients: ColyseusRoomTransport[] = [];
+try {
+  for (const role of ['A', 'B']) {
+    clients.push(await ColyseusRoomTransport.connectByRoomCode(base, 'REAL2', role));
+  }
+  const [a, b] = clients;
+  a.toggleReady();
+  b.toggleReady();
+  for (let i = 0; i < 100 && !clients.every(c => c.isSimActive()); i++) await sleep(50);
+  assert.ok(clients.every(c => c.isSimActive()));
+  assert.equal(a.session.localRole, 'A');
+  assert.equal(b.session.localRole, 'B');
+  let maxRight = 0;
+  let jump = 0;
+  for (let frame = 0; frame < 115; frame++) {
+    const now = performance.now();
+    for (const c of clients) {
+      c.step({ seq: 0, laneDelta: frame === 8 ? 1 : frame === 14 ? -1 : frame === 55 ? -1 : 0,
+        dashPressed: false }, { seq: 0, jumpPressed: frame === 8, jumpHeld: frame >= 8 && frame < 17,
+        fastFallPressed: frame === 25 }, 1 / 60);
+      c.renderFrame(now, 1 / 60);
+    }
+    maxRight = Math.max(maxRight, a.state.x);
+    jump = Math.max(jump, b.state.y);
+    if (frame === 48) for (const c of clients) assert.ok(Math.abs(c.state.x) < 0.05);
+    await sleep(1000 / 60);
+  }
+  assert.ok(maxRight > 1.6 && jump > 0.5);
+  for (const c of clients) {
+    const m = c.metrics(performance.now());
+    assert.ok(Math.abs(c.state.x + 2.6) < 0.05 && c.state.z > 20);
+    assert.ok(m.rttMs !== null && m.snapshotHz > 0 && m.serverTick > 0);
+    assert.equal(m.pendingInputs, 0);
+    console.log('PASS', c.session.localRole, c.state.x, c.state.z, m);
+  }
+  assert.ok(Math.abs(a.state.z - b.state.z) < 1.5);
+} finally {
+  for (const c of clients) c.disconnect();
+  await sleep(100);
+  await server.close();
+}

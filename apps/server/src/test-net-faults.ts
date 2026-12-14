@@ -31,11 +31,15 @@ async function createLatencyProxy(
     sockets.add(upstream);
 
     const forwardWithDelay = (src: net.Socket, dst: net.Socket) => {
+      // TCP delivers bytes in order, even when network delay varies.
+      let previousDue = 0;
       src.on('data', (chunk) => {
         const delay = Math.max(0, oneWayDelayMs + (Math.random() * 2 - 1) * jitterMs);
+        const now = Date.now();
+        previousDue = Math.max(previousDue, now + Math.round(delay));
         setTimeout(() => {
           if (!dst.destroyed) dst.write(chunk);
-        }, delay);
+        }, previousDue - now);
       });
     };
 
@@ -225,6 +229,37 @@ async function main(): Promise<void> {
         return `RTT~200ms 下双端轨道一致 (lane=-1)，里程差 dz=${dz.toFixed(2)}m`;
       } finally {
         await proxy.close();
+      }
+    });
+
+    await runCase('TC-NET-10', '同帧连续换道、重复序号与跳跃松键', async () => {
+      const r1 = await postEnter(httpUrl, 'FIFO1', 'A');
+      const r2 = await postEnter(httpUrl, 'FIFO1', 'B');
+      const a = await new Client(wsUrl).consumeSeatReservation<any>(r1.data.reservation);
+      const b = await new Client(wsUrl).consumeSeatReservation<any>(r2.data.reservation);
+      try {
+        a.send('toggle_ready');
+        b.send('toggle_ready');
+        for (let i = 0; i < 50 && a.state?.phase !== 'RUNNING'; i++) await sleep(100);
+        assert.equal(a.state.phase, 'RUNNING');
+        for (const [seq, laneDelta] of [[1, 1], [2, -1], [3, -1], [3, 1], [1, 1]]) {
+          a.send('input_a', { seq, laneDelta, dashPressed: false });
+        }
+        b.send('input_b', { seq: 1, jumpPressed: true, jumpHeld: true });
+        b.send('input_b', { seq: 2, jumpPressed: false, jumpHeld: false });
+        await sleep(550);
+        const ball = a.state.ball.toJSON();
+        assert.equal(ball.lastAckSeqA, 3);
+        assert.equal(ball.lastAckSeqB, 2);
+        assert.equal(ball.jumpHeld, false);
+        assert.ok(ball.ackTickA > 0 && ball.serverTick >= ball.ackTickA);
+        assert.ok(ball.ackTickB > 0 && ball.serverTick >= ball.ackTickB);
+        assert.ok(Math.abs(ball.x + 2.6) < 0.05);
+        assert.equal(ball.targetLane, -1);
+        return '连续输入按序执行并忽略重复、过期输入';
+      } finally {
+        await a.leave();
+        await b.leave();
       }
     });
 

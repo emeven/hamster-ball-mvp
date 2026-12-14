@@ -9,6 +9,7 @@ import { ObjectPool } from './objectPool';
 import type { ThemeRegistry } from './themes/themeFactory';
 
 interface MountedObstacle {
+  rolling?: THREE.Object3D;
   id: string;
   poolKey: string;
   mesh: THREE.Object3D;
@@ -42,6 +43,7 @@ export class ChunkRenderer {
   private readonly pools = new Map<string, ObjectPool<THREE.Object3D>>();
   private readonly mounted = new Map<number, MountedChunkVisual>();
   private spinClock = 0;
+  private readonly aliveIds = new Set<number>();
 
   constructor(themes: ThemeRegistry) {
     this.themes = themes;
@@ -64,7 +66,8 @@ export class ChunkRenderer {
 
   syncChunks(activeChunks: ReadonlyArray<ActiveChunk>, dt: number): void {
     this.spinClock += dt;
-    const aliveIds = new Set<number>();
+    const aliveIds = this.aliveIds;
+    aliveIds.clear();
 
     for (const chunk of activeChunks) {
       aliveIds.add(chunk.chunkIndex);
@@ -131,7 +134,8 @@ export class ChunkRenderer {
       ).acquire();
       mesh.position.set(obs.lane * GAME_CONSTANTS.LANE_WIDTH, 0, -obs.currentZ);
       this.root.add(mesh);
-      return { id: obs.id, poolKey, mesh };
+      const rolling = obs.kind === 'ROLLING_HAZARD' ? mesh.getObjectByName('rolling_mesh') : undefined;
+      return { id: obs.id, poolKey, mesh, rolling };
     });
 
     const collectibles: MountedCollectible[] = chunk.collectibles.map((item) => {
@@ -167,12 +171,9 @@ export class ChunkRenderer {
       mounted.mesh.visible = !obs.consumed;
       if (obs.consumed) continue;
 
-      mounted.mesh.position.z = -obs.currentZ;
       if (obs.kind === 'ROLLING_HAZARD') {
-        const rolling = mounted.mesh.getObjectByName('rolling_mesh');
-        if (rolling) {
-          rolling.rotation.x += dt * (obs.approachSpeed + 4.0);
-        }
+        mounted.mesh.position.z = -obs.currentZ;
+        if (mounted.rolling) mounted.rolling.rotation.x += dt * (obs.approachSpeed + 4.0);
       }
     }
 

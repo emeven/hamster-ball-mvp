@@ -1,3 +1,4 @@
+import { PerformancePanel } from './performancePanel';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
@@ -54,6 +55,9 @@ export class GameEngine {
   private transport: RoomTransport | null = null;
   private callbacks: EngineCallbacks;
 
+  private readonly performancePanel = new PerformancePanel();
+  private nextHudMs = 0;
+  private playing = false;
   private rafId = 0;
   private lastFrameMs = 0;
   private accumulator = 0;
@@ -131,6 +135,9 @@ export class GameEngine {
 
     window.addEventListener('resize', this.onResize);
     (window as any).__HAMSTER_METRICS__ = () => ({
+      ...this.performancePanel.metrics(),
+      ...this.transport?.metrics?.(performance.now()),
+      targetLane: this.transport?.state.targetLane ?? 0,
       geometries: this.renderer.info.memory.geometries,
       textures: this.renderer.info.memory.textures,
       drawCalls: this.renderer.info.render.calls,
@@ -177,12 +184,19 @@ export class GameEngine {
 
   private loop = (nowMs: number): void => {
     this.rafId = requestAnimationFrame(this.loop);
-    const frameDt = Math.min(0.05, (nowMs - this.lastFrameMs) / 1000);
+    const rawMs = nowMs - this.lastFrameMs;
+    const frameDt = Math.max(0, Math.min(0.05, rawMs / 1000));
     this.lastFrameMs = nowMs;
 
     if (!this.transport) return;
 
-    if (this.running && this.transport.isSimActive()) {
+    const active = this.running && this.transport.isSimActive();
+    if (active !== this.playing) {
+      this.playing = active;
+      this.nextHudMs = this.accumulator = 0;
+      if (!active) this.input.reset();
+    }
+    if (active) {
       this.accumulator += frameDt;
       const fixedDt = GAME_CONSTANTS.FIXED_DT;
       const frameEvents: SimEvent[] = [];
@@ -212,6 +226,8 @@ export class GameEngine {
       }
     }
 
+    // A slow display should not make forward travel run at half speed.
+    if (active) this.transport.renderFrame?.(performance.now(), Math.max(0, Math.min(rawMs / 1000, 0.25)));
     const biome = this.transport.getCurrentBiome();
     if (biome.id !== this.activeBiomeId) {
       this.applyBiomeAtmosphere(biome);
@@ -220,9 +236,13 @@ export class GameEngine {
     this.chunkRenderer.syncChunks(this.transport.activeChunks, frameDt);
     this.ballRenderer.update(this.transport.state, frameDt);
     this.updateCamera(this.transport.state, frameDt);
-    this.callbacks.onHudUpdate?.(this.transport.state, biome);
+    if (nowMs >= this.nextHudMs) {
+      this.callbacks.onHudUpdate?.(this.transport.state, biome);
+      this.nextHudMs = nowMs + 1000 / 15;
+    }
 
     this.renderer.render(this.scene, this.camera);
+    this.performancePanel.update(rawMs, performance.now(), this.transport, this.renderer.info.render.calls);
   };
 
   private applyBiomeAtmosphere(biome: BiomeConfig): void {
@@ -344,6 +364,7 @@ export class GameEngine {
   dispose(): void {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.onResize);
+    this.performancePanel.dispose();
     this.input.dispose();
     this.transport?.disconnect();
     this.skyBackdropTex?.dispose();

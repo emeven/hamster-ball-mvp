@@ -9,7 +9,7 @@ export class DualInputController {
   private seqA = 0;
   private seqB = 0;
 
-  private pendingLaneDelta: -1 | 0 | 1 = 0;
+  private lanes: (-1 | 1)[] = [];
   private pendingDash = false;
   private pendingJump = false;
   private jumpHeld = false;
@@ -20,6 +20,8 @@ export class DualInputController {
   private activeRole: PlayerRole | 'BOTH' = 'BOTH';
 
   constructor(target: Window = window) {
+    target.addEventListener('blur', this.clear);
+    target.addEventListener('touchcancel', this.clear);
     target.addEventListener('keydown', this.onKeyDown);
     target.addEventListener('keyup', this.onKeyUp);
     target.addEventListener('touchstart', this.onTouchStart, { passive: true });
@@ -28,13 +30,22 @@ export class DualInputController {
 
   setActiveRole(role: PlayerRole | 'BOTH'): void {
     this.activeRole = role;
+    this.reset();
+  }
+
+  reset(): void {
+    this.lanes.length = 0;
+    this.pendingDash = this.pendingJump = this.jumpHeld = this.pendingFastFall = false;
+  }
+
+  private queueLane(direction: -1 | 1): void {
+    if (this.lanes.length < 8) this.lanes.push(direction);
   }
 
   /** 每个固定物理步（60Hz）消费一次脉冲输入 */
   consumeInputA(): PlayerAInput {
-    const laneDelta = this.pendingLaneDelta;
+    const laneDelta = this.lanes.shift() ?? 0;
     const dashPressed = this.pendingDash;
-    this.pendingLaneDelta = 0;
     this.pendingDash = false;
     if (laneDelta !== 0 || dashPressed) {
       this.seqA += 1;
@@ -58,6 +69,8 @@ export class DualInputController {
     };
   }
 
+  private clear = (): void => this.reset();
+
   private onKeyDown = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement) return;
     if (e.repeat) return;
@@ -67,9 +80,9 @@ export class DualInputController {
 
     if (allowA) {
       if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
-        this.pendingLaneDelta = -1;
+        this.queueLane(-1);
       } else if (e.code === 'KeyD' || e.code === 'ArrowRight') {
-        this.pendingLaneDelta = 1;
+        this.queueLane(1);
       } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
         this.pendingDash = true;
       }
@@ -93,6 +106,7 @@ export class DualInputController {
   };
 
   private onTouchStart = (e: TouchEvent): void => {
+    if (e.target instanceof Element && e.target.closest('button, input, #overlay')) return;
     if (e.touches.length === 0) return;
     this.touchStartX = e.touches[0].clientX;
     this.touchStartY = e.touches[0].clientY;
@@ -103,6 +117,7 @@ export class DualInputController {
   };
 
   private onTouchEnd = (e: TouchEvent): void => {
+    if (e.target instanceof Element && e.target.closest('button, input, #overlay')) return;
     this.jumpHeld = false;
     if (e.changedTouches.length === 0) return;
     const dx = e.changedTouches[0].clientX - this.touchStartX;
@@ -111,7 +126,7 @@ export class DualInputController {
 
     if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > threshold) {
       if (this.activeRole === 'BOTH' || this.activeRole === 'A') {
-        this.pendingLaneDelta = dx > 0 ? 1 : -1;
+        this.queueLane(dx > 0 ? 1 : -1);
       }
     } else if (dy > threshold) {
       if (this.activeRole === 'A') {
@@ -127,6 +142,8 @@ export class DualInputController {
   };
 
   dispose(target: Window = window): void {
+    target.removeEventListener('blur', this.clear);
+    target.removeEventListener('touchcancel', this.clear);
     target.removeEventListener('keydown', this.onKeyDown);
     target.removeEventListener('keyup', this.onKeyUp);
     target.removeEventListener('touchstart', this.onTouchStart);

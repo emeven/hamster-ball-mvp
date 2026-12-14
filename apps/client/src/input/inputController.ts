@@ -14,9 +14,11 @@ export class DualInputController {
   private pendingJump = false;
   private jumpHeld = false;
   private pendingFastFall = false;
+  private impulseAt = 0;
 
   private touchStartX = 0;
   private touchStartY = 0;
+  private trackingB = false;
   private activeRole: PlayerRole | 'BOTH' = 'BOTH';
 
   constructor(target: Window = window) {
@@ -25,6 +27,7 @@ export class DualInputController {
     target.addEventListener('keydown', this.onKeyDown);
     target.addEventListener('keyup', this.onKeyUp);
     target.addEventListener('touchstart', this.onTouchStart, { passive: true });
+    target.addEventListener('touchmove', this.onTouchMove, { passive: true });
     target.addEventListener('touchend', this.onTouchEnd, { passive: true });
   }
 
@@ -35,7 +38,12 @@ export class DualInputController {
 
   reset(): void {
     this.lanes.length = 0;
+    this.trackingB = false;
     this.pendingDash = this.pendingJump = this.jumpHeld = this.pendingFastFall = false;
+  }
+
+  get verticalImpulseAt(): number | null {
+    return this.activeRole === 'B' && (this.pendingJump || this.pendingFastFall) ? this.impulseAt : null;
   }
 
   private queueLane(direction: -1 | 1): void {
@@ -91,9 +99,12 @@ export class DualInputController {
     if (allowB) {
       if (e.code === 'Space' || e.code === 'KeyW' || e.code === 'ArrowUp') {
         e.preventDefault();
+        this.impulseAt = e.timeStamp;
         this.pendingJump = true;
         this.jumpHeld = true;
       } else if (e.code === 'KeyS' || e.code === 'ArrowDown') {
+        e.preventDefault();
+        this.impulseAt = e.timeStamp;
         this.pendingFastFall = true;
       }
     }
@@ -107,19 +118,40 @@ export class DualInputController {
 
   private onTouchStart = (e: TouchEvent): void => {
     if (e.target instanceof Element && e.target.closest('button, input, #overlay')) return;
-    if (e.touches.length === 0) return;
+    if (e.touches.length !== 1) return;
     this.touchStartX = e.touches[0].clientX;
     this.touchStartY = e.touches[0].clientY;
     if (this.activeRole === 'B') {
+      this.trackingB = true;
+      this.impulseAt = e.timeStamp;
       this.pendingJump = true;
       this.jumpHeld = true;
     }
   };
 
+  private onTouchMove = (e: TouchEvent): void => {
+    if (!this.trackingB || e.touches.length !== 1) return;
+    this.tryFastFall(e.touches[0], e.timeStamp);
+  };
+
+  private tryFastFall(touch: Touch, timeStamp: number): void {
+    const dy = touch.clientY - this.touchStartY;
+    if (dy <= 28 || dy <= Math.abs(touch.clientX - this.touchStartX)) return;
+    this.trackingB = this.jumpHeld = this.pendingJump = false;
+    this.impulseAt = timeStamp;
+    this.pendingFastFall = true;
+  }
+
   private onTouchEnd = (e: TouchEvent): void => {
     if (e.target instanceof Element && e.target.closest('button, input, #overlay')) return;
     this.jumpHeld = false;
     if (e.changedTouches.length === 0) return;
+    if (this.activeRole === 'B') {
+      // A tap or upward swipe already jumped on touchstart.
+      if (this.trackingB) this.tryFastFall(e.changedTouches[0], e.timeStamp);
+      this.trackingB = false;
+      return;
+    }
     const dx = e.changedTouches[0].clientX - this.touchStartX;
     const dy = e.changedTouches[0].clientY - this.touchStartY;
     const threshold = 28;
@@ -135,7 +167,7 @@ export class DualInputController {
         this.pendingFastFall = true;
       }
     } else if (dy < -threshold) {
-      if (this.activeRole === 'BOTH' || this.activeRole === 'B') {
+      if (this.activeRole === 'BOTH') {
         this.pendingJump = true;
       }
     }
@@ -147,6 +179,7 @@ export class DualInputController {
     target.removeEventListener('keydown', this.onKeyDown);
     target.removeEventListener('keyup', this.onKeyUp);
     target.removeEventListener('touchstart', this.onTouchStart);
+    target.removeEventListener('touchmove', this.onTouchMove);
     target.removeEventListener('touchend', this.onTouchEnd);
   }
 }

@@ -47,7 +47,7 @@ export interface RoomTransport {
   readonly state: SharedBallState;
   readonly activeChunks: ReadonlyArray<ActiveChunk>;
   isSimActive(): boolean;
-  renderFrame?(now: number, dt: number): void;
+  renderFrame?(now: number, dt: number, remainder?: number): void;
   metrics?(now: number): ReturnType<OnlineMotion['metrics']> & { rttMs: number | null };
   getCurrentBiome(): BiomeConfig;
   step(inputA: PlayerAInput, inputB: PlayerBInput, dt: number): SimEvent[];
@@ -152,7 +152,7 @@ export interface OnlineTransportCallbacks {
  * 真实 Colyseus 联机适配器：
  * 1. 通过 POST /api/room/enter 提交相同房间号获取原子席位票据
  * 2. 使用 @colyseus/sdk 建立 WebSocket 实时增量同步
- * 3. 按 serverTick 对账并重放未确认的操作，显示层单独对队友轴插值
+ * 3. 按 serverTick 对账并重放未确认的操作，按角色处理队友动作与本地反馈
  */
 export class ColyseusRoomTransport implements RoomTransport {
   readonly session: RoomSessionInfo;
@@ -255,7 +255,7 @@ export class ColyseusRoomTransport implements RoomTransport {
       return events;
     }
 
-    const cmd = this.motion.step(this.session.localRole === 'B' ? 'B' : 'A', inputA, inputB);
+    const cmd = this.motion.step(this.session.localRole === 'B' ? 'B' : 'A', inputA, inputB, events);
     if (cmd?.a) this.room.send('input_a', cmd.a);
     if (cmd?.b) this.room.send('input_b', cmd.b);
 
@@ -274,9 +274,9 @@ export class ColyseusRoomTransport implements RoomTransport {
     return events;
   }
 
-  renderFrame(now: number, dt: number): void {
+  renderFrame(now: number, dt: number, remainder = 0): void {
     if (!this.isSimActive()) return;
-    this.motion.render(this.session.localRole === 'B' ? 'B' : 'A', now, dt);
+    this.motion.render(this.session.localRole === 'B' ? 'B' : 'A', now, dt, remainder);
     if (now - this.pingAt >= 1000) {
       this.pingAt = performance.now();
       this.room.send('net_ping', this.pingAt);
@@ -343,7 +343,7 @@ export class ColyseusRoomTransport implements RoomTransport {
     this.room.onMessage('sim_events', (events: SimEvent[]) => {
       if (!Array.isArray(events)) return;
       for (const ev of events) {
-        this.pendingServerEvents.push(ev);
+        this.motion.receiveEvent(this.session.localRole === 'B' ? 'B' : 'A', ev, this.pendingServerEvents);
         if (ev.targetId) {
           this.markEntityConsumed(ev.targetId);
         }

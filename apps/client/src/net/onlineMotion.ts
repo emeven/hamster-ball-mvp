@@ -1,7 +1,7 @@
 import {
-  GAME_CONSTANTS, createInitialBallState, stepBallSimulation,
+  GAME_CONSTANTS, advanceLaneX, createInitialBallState, stepBallSimulation,
   type BallSnapshot, type BiomeDirector, type PlayerAInput, type PlayerBInput,
-  type PlayerRole, type SharedBallState,
+  type PlayerRole, type SharedBallState, type SimEvent,
 } from '@hamster/shared';
 
 const DT = GAME_CONSTANTS.FIXED_DT;
@@ -10,6 +10,8 @@ const HISTORY = 60;
 const IDLE_A: PlayerAInput = { seq: 0, laneDelta: 0, dashPressed: false };
 const IDLE_B: PlayerBInput = { seq: 0, jumpPressed: false, jumpHeld: false, fastFallPressed: false };
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const localFeedbackB = (event: SimEvent) =>
+  event.type === 'JUMP_START' || event.type === 'FAST_FALL_START' || event.type === 'GROUND_POUND_IMPACT';
 interface Command {
   frame: number;
   seq: number;
@@ -42,16 +44,16 @@ export class OnlineMotion {
     this.predicted = { ...this.view };
   }
 
-  private advance(a: PlayerAInput, b: PlayerBInput): void {
+  private advance(a: PlayerAInput, b: PlayerBInput): SimEvent[] {
     const z = this.predicted.z;
-    stepBallSimulation(this.predicted, a, b, {
+    return stepBallSimulation(this.predicted, a, b, {
       dt: DT, targetRunSpeed: this.director.getTargetRunSpeed(z),
       physics: this.director.getBiomeAtDistance(z).physicsModifiers,
       activeChunks: [], // Never repeat collisions, scores or entity side effects during replay.
     });
   }
 
-  step(role: PlayerRole, a: PlayerAInput, b: PlayerBInput): Command | undefined {
+  step(role: PlayerRole, a: PlayerAInput, b: PlayerBInput, feedback?: SimEvent[]): Command | undefined {
     this.frame++;
     let cmd: Command | undefined;
     if (role === 'A' && (a.laneDelta || a.dashPressed)) {
@@ -65,8 +67,28 @@ export class OnlineMotion {
       this.pending.push(cmd);
       if (this.pending.length > HISTORY) this.pending.shift();
     }
-    this.advance(cmd?.a ?? IDLE_A, cmd?.b ?? { ...IDLE_B, jumpHeld: this.held });
+    const events = this.advance(cmd?.a ?? IDLE_A, cmd?.b ?? { ...IDLE_B, jumpHeld: this.held });
+    // Only live steps can play a local effect. Reconciliation calls advance directly.
+    if (role === 'B') {
+      if (this.predicted.grounded) this.correction = 0;
+      for (const event of events) {
+        if (localFeedbackB(event)) feedback?.push(event);
+      }
+    }
     return cmd;
+  }
+
+  receiveEvent(role: PlayerRole, event: SimEvent, effects: SimEvent[]): void {
+    if (role === 'B') {
+      // Events and patches share the ordered room socket. Start moving on the
+      // first lane notification, with targetLane in every snapshot as fallback.
+      const lane = event.value;
+      if (event.type === 'LANE_CHANGED' && (lane === -1 || lane === 0 || lane === 1)) {
+        this.view.targetLane = lane;
+      }
+      if (localFeedbackB(event)) return;
+    }
+    effects.push(event);
   }
 
   /** Consume one decoded schema copy, never the live mutable Colyseus object. */
@@ -99,7 +121,11 @@ export class OnlineMotion {
     // is acknowledged mid-jump this retains elapsed flight time, including holds.
     while (this.pending.length && this.pending[0].seq <= ack) {
       const sent = this.pending.shift()!;
-      if (sent.seq === ack) this.ackOffset = sent.frame - tick;
+      // Release timing can jitter independently of the launch. Keep the flight
+      // clock tied to take-off until another impulse changes the trajectory.
+      if (sent.seq === ack && (horizontal || sent.b?.jumpPressed || sent.b?.fastFallPressed || this.ackOffset === undefined)) {
+        this.ackOffset = sent.frame - tick;
+      }
     }
     while (this.pending.length && this.pending[0].frame <= this.frame - HISTORY) {
       this.pending.shift();
@@ -109,8 +135,12 @@ export class OnlineMotion {
     const firstPending = this.pending[0]?.frame ?? this.frame + 1;
     const acknowledgedFrame = this.ackOffset === undefined
       ? this.frame : s.serverTick + this.ackOffset;
+    // A delayed ack must not rewind an ongoing jump to 24 ticks of flight.
+    // On stable ground there is no vertical trajectory to replay before the next input.
+    const stableGround = !horizontal && s.grounded && !s.jumpBufferTimer && !s.intentBActive;
+    const replayFrom = horizontal ? Math.max(this.frame - 23, acknowledgedFrame + 1) : acknowledgedFrame + 1;
     const start = Math.max(this.frame - HISTORY + 1,
-      Math.min(firstPending, Math.max(this.frame - 23, acknowledgedFrame + 1)));
+      stableGround ? firstPending : Math.min(firstPending, replayFrom));
     let held = s.jumpHeld;
     let index = 0;
     for (let f = start; f <= this.frame; f++) {
@@ -119,26 +149,44 @@ export class OnlineMotion {
       this.advance(cmd?.a ?? IDLE_A, cmd?.b ?? { ...IDLE_B, jumpHeld: held });
     }
     this.error = Math.abs(before - this.predicted[axis]);
-    this.correction = reset || gap > 1500 ? 0 : this.correction + before - this.predicted[axis];
+    this.correction = reset || gap > 1500 || (!horizontal && this.predicted.grounded)
+      ? 0 : this.correction + before - this.predicted[axis];
     // Keep HUD and game outcomes strictly authoritative, independent of replay ticks.
     const { x, y, z, targetLane } = this.view;
-    Object.assign(this.view, s, { x, y, z, targetLane });
+    Object.assign(this.view, s, { x, y, z, targetLane: horizontal ? targetLane : s.targetLane });
   }
 
-  render(role: PlayerRole, now: number, dt: number): void {
+  render(role: PlayerRole, now: number, dt: number, remainder = 0): void {
     const s = this.snapshots.at(-1);
-    if (!s) return;
     const v = this.view;
     const p = this.predicted;
+    this.correction *= Math.exp(-dt * 20);
+    if (Math.abs(this.correction) < 0.001) this.correction = 0;
+    if (role === 'B') {
+      // Draw between 60 Hz steps, including on the first frame of the match.
+      v.y = p.grounded ? 0 : Math.max(0, p.y + p.vy * clamp(remainder, -DT, DT) + this.correction);
+      v.vy = p.vy;
+      v.grounded = p.grounded;
+      v.intentBActive = p.intentBActive;
+      v.action = p.action;
+      const prevX = v.x;
+      const physics = this.director.getBiomeAtDistance(v.z).physicsModifiers;
+      v.x = advanceLaneX(prevX, v.targetLane, physics.laneLerpSpeed, dt);
+      v.vx = dt > 0 ? (v.x - prevX) / dt : 0;
+    }
+    if (!s) return;
     const age = Math.max(0, (now - this.lastArrival) / 1000);
     const elapsed = Math.min(dt, Math.max(0, MAX_LEAD - age + dt));
     const desired = s.z + s.speed * Math.min(age, MAX_LEAD);
     const base = s.speed * elapsed;
-    // Normal correction is speed-limited. Following a stall allow faster recovery
-    // without snapping, reversing, or advancing forever on stale packets.
+    // Ordinary packet jitter can easily move the target by a metre. Only use
+    // catch-up speed for a large gap, never for a couple of late snapshots.
     const error = desired - v.z - base;
-    const limit = base * (Math.abs(error) > 1 ? 0.5 : 0.1);
-    v.z += base + clamp(error * (1 - Math.exp(-dt / 0.15)), -limit, limit);
+    const recovering = Math.abs(error) > s.speed * 0.2;
+    const limit = base * (recovering ? 0.5 : 0.1);
+    const blend = 1 - Math.exp(-dt / (recovering ? 0.15 : 0.4));
+    v.z += base + clamp(error * blend, -limit, limit);
+    if (role === 'B') return;
 
     const delayTicks = clamp(4 + this.jitter * 0.12, 4, 6);
     const target = Math.min(s.serverTick, s.serverTick + age / DT - delayTicks);
@@ -149,27 +197,13 @@ export class OnlineMotion {
     const end = this.snapshots[hi] ?? s;
     const start = this.snapshots[hi - 1] ?? end;
     const t = clamp((this.partnerTick - start.serverTick) / Math.max(1, end.serverTick - start.serverTick), 0, 1);
-    const sample = (key: 'x' | 'y' | 'vx' | 'vy') => start[key] + (end[key] - start[key]) * t;
-
-    this.correction *= Math.exp(-dt * 20);
-    if (Math.abs(this.correction) < 0.001) this.correction = 0;
-    if (role === 'A') {
-      v.x = clamp(p.x + this.correction, -GAME_CONSTANTS.LANE_WIDTH, GAME_CONSTANTS.LANE_WIDTH);
-      v.vx = p.vx;
-      v.targetLane = p.targetLane;
-      v.y = sample('y');
-      v.vy = sample('vy');
-      v.action = p.action === 'DASH' ? 'DASH' : end.action;
-      v.grounded = end.grounded;
-    } else {
-      v.y = Math.max(0, p.y + this.correction);
-      v.vy = p.vy;
-      v.grounded = p.grounded;
-      v.action = p.action;
-      v.x = sample('x');
-      v.vx = sample('vx');
-      v.targetLane = end.targetLane;
-    }
+    v.x = clamp(p.x + this.correction, -GAME_CONSTANTS.LANE_WIDTH, GAME_CONSTANTS.LANE_WIDTH);
+    v.vx = p.vx;
+    v.targetLane = p.targetLane;
+    v.y = start.y + (end.y - start.y) * t;
+    v.vy = start.vy + (end.vy - start.vy) * t;
+    v.action = p.action === 'DASH' ? 'DASH' : end.action;
+    v.grounded = end.grounded;
   }
 
   metrics(now: number) {

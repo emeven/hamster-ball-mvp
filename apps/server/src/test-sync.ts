@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   BiomeDirector, GAME_CONSTANTS, createInitialBallState, stepBallSimulation,
-  type BallSnapshot, type PlayerAInput, type PlayerBInput,
+  type BallSnapshot, type PlayerAInput, type PlayerBInput, type SimEvent,
 } from '@hamster/shared';
 import { OnlineMotion } from '../../client/src/net/onlineMotion';
 
@@ -76,6 +76,7 @@ function play(rtt: number, variation: number, outage: number) {
     if (i === 59 && outage === 30) assert.equal(dz, 0, 'extrapolation must stop');
   }
   if (!variation && !outage) assert.ok(maxStableDeviation < 0.03);
+  if (!outage) assert.ok(maxStep <= 0.331, 'jitter triggered camera catch-up');
   if (!outage) assert.ok(highest > 0.5, 'partner jump did not render');
   assert.ok(maxRight > 1.7, 'old snapshots pull the ball back');
   for (const c of [clientA, clientB]) {
@@ -92,3 +93,74 @@ function play(rtt: number, variation: number, outage: number) {
 for (const [rtt, jitter] of [[20, 0], [80, 20], [150, 40], [200, 0], [250, 80]]) play(rtt, jitter, 0);
 play(200, 0, 14);
 play(200, 0, 30);
+
+// A delayed snapshot of the ascent used to undo a landing on B when RTT exceeded 400 ms.
+function testDelayedB(oneWayTicks: number) {
+  const b = new OnlineMotion(director);
+  const server = initial();
+  const expected = initial();
+  const commands = new Map<number, PlayerBInput>();
+  const packets: { at: number; snapshot: BallSnapshot; events: SimEvent[] }[] = [];
+  const played: string[] = [];
+  for (let i = 1; i <= 245; i++) {
+    const now = i * dt * 1000;
+    const cycle = (i - 5) % 67;
+    const input = { ...idleB, jumpPressed: cycle === 0 && i < 200,
+      jumpHeld: i < 200 && cycle >= 0 && cycle < 9, fastFallPressed: i < 200 && cycle === 28 };
+    const feedback: SimEvent[] = [];
+    const cmd = b.step('B', idleA, input, feedback);
+    if (cmd?.b) commands.set(i + oneWayTicks, cmd.b);
+    const due = commands.get(i);
+    if (due) {
+      server.ackTickB = i;
+      server.jumpHeld = due.jumpHeld;
+    }
+    server.serverTick = i;
+    const events = stepBallSimulation(server, idleA, due ?? { ...idleB, jumpHeld: server.jumpHeld }, ctx);
+    // Ordered socket with intermittent downlink jitter and batched deliveries.
+    if (events.length || i % 2 === 0) {
+      packets.push({ at: i + oneWayTicks + (i % 11 < 4 ? 5 : 0), snapshot: { ...server }, events });
+    }
+    while (packets.length && packets[0].at <= i) {
+      const packet = packets.shift()!;
+      for (const e of packet.events) b.receiveEvent('B', e, feedback);
+      b.receive(packet.snapshot, 'B', now);
+    }
+    b.render('B', now, dt);
+    const expectedEvents = stepBallSimulation(expected, idleA, input, ctx);
+    assert.deepEqual(feedback, expectedEvents, 'delayed or repeated B feedback on frame ' + i);
+    played.push(...feedback.map(e => e.type));
+    assert.equal(b.view.grounded, expected.grounded, 'ground state on frame ' + i);
+    assert.ok(Math.abs(b.view.y - expected.y) < 0.001, 'vertical rewind on frame ' + i);
+    assert.equal(b.view.intentBActive, expected.intentBActive, 'intent on frame ' + i);
+  }
+  assert.equal(played.filter(t => t === 'JUMP_START').length, 3);
+  assert.equal(played.filter(t => t === 'GROUND_POUND_IMPACT').length, 3);
+  assert.equal(b.metrics(4100).pendingInputs, 0);
+  console.log('PASS B jump, release, impact, ordered jitter, RTT ms', Math.round(oneWayTicks * dt * 2000));
+}
+for (const ticks of [4, 12, 15, 20]) testDelayedB(ticks);
+
+const b = new OnlineMotion(director);
+const feedback: SimEvent[] = [];
+b.receive(initial(), 'B', 0);
+b.receiveEvent('B', { type: 'LANE_CHANGED', value: 1 }, feedback);
+b.step('B', idleA, { ...idleB, jumpPressed: true }, feedback);
+b.render('B', 8, dt / 2, -dt / 2);
+const halfStep = b.view.y;
+assert.ok(halfStep > 0 && b.view.x > 0, 'B should respond on the first 120 Hz display frame');
+b.render('B', 16, dt / 2, 0);
+assert.ok(b.view.y > halfStep, 'repeated pose between simulation ticks');
+for (let i = 1; i <= 30; i++) {
+  const x = b.view.x;
+  b.render('B', 16 + i * dt * 1000, dt);
+  if (x < GAME_CONSTANTS.LANE_WIDTH) assert.ok(b.view.x > x, 'stalled lane during snapshot gap');
+}
+assert.equal(b.view.x, GAME_CONSTANTS.LANE_WIDTH);
+b.receive({ ...initial(), serverTick: 32, targetLane: 0 }, 'B', 540);
+b.render('B', 540, dt);
+assert.ok(b.view.x < GAME_CONSTANTS.LANE_WIDTH, 'authoritative reversal ignored');
+b.receiveEvent('B', { type: 'SHIELD_HIT' }, feedback);
+b.receiveEvent('B', { type: 'SPRING_LAUNCH' }, feedback);
+assert.deepEqual(feedback.map(e => e.type), ['LANE_CHANGED', 'JUMP_START', 'SHIELD_HIT', 'SPRING_LAUNCH']);
+console.log('PASS B 120 Hz, continuous remote lane, server-only effects');

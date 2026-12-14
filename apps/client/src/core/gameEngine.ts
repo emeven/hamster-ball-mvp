@@ -191,6 +191,7 @@ export class GameEngine {
     if (!this.transport) return;
 
     const active = this.running && this.transport.isSimActive();
+    let inputAt: number | null = null;
     if (active !== this.playing) {
       this.playing = active;
       this.nextHudMs = this.accumulator = 0;
@@ -201,7 +202,10 @@ export class GameEngine {
       const fixedDt = GAME_CONSTANTS.FIXED_DT;
       const frameEvents: SimEvent[] = [];
 
-      while (this.accumulator >= fixedDt) {
+      // Send and predict B's press on this display frame even at 90/120 Hz.
+      // Borrow at most one tick and repay it before simulating another one.
+      while (this.accumulator >= fixedDt || (this.accumulator > 0 && this.input.verticalImpulseAt !== null)) {
+        inputAt ??= this.input.verticalImpulseAt;
         const inputA = this.input.consumeInputA();
         const inputB = this.input.consumeInputB();
         const events = this.transport.step(inputA, inputB, fixedDt);
@@ -227,7 +231,9 @@ export class GameEngine {
     }
 
     // A slow display should not make forward travel run at half speed.
-    if (active) this.transport.renderFrame?.(performance.now(), Math.max(0, Math.min(rawMs / 1000, 0.25)));
+    if (active) {
+      this.transport.renderFrame?.(performance.now(), Math.max(0, Math.min(rawMs / 1000, 0.25)), this.accumulator);
+    }
     const biome = this.transport.getCurrentBiome();
     if (biome.id !== this.activeBiomeId) {
       this.applyBiomeAtmosphere(biome);
@@ -242,7 +248,7 @@ export class GameEngine {
     }
 
     this.renderer.render(this.scene, this.camera);
-    this.performancePanel.update(rawMs, performance.now(), this.transport, this.renderer.info.render.calls);
+    this.performancePanel.update(rawMs, performance.now(), this.transport, this.renderer.info.render.calls, inputAt);
   };
 
   private applyBiomeAtmosphere(biome: BiomeConfig): void {

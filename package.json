@@ -9,7 +9,7 @@
     "start": "pnpm --filter @hamster/server start",
     "test:e2e": "pnpm --filter @hamster/server test:e2e",
     "test:physics": "pnpm --filter @hamster/server exec tsx src/test-physics.ts",
-    "test:sync": "pnpm --filter @hamster/server exec node --import tsx src/test-sync.ts && pnpm --filter @hamster/server exec node --import tsx ../../tests/two-clients.mts",
+    "test:sync": "pnpm --filter @hamster/server exec node --import tsx src/test-sync.ts && pnpm --filter @hamster/server exec node --import tsx ../../tests/two-clients.mts && pnpm --filter @hamster/server exec node --import tsx ../../tests/b-input.mts",
     "test:net": "pnpm test:sync && pnpm --filter @hamster/server test:net",
     "test:soak": "pnpm --filter @hamster/server test:soak",
     "test:browser": "python3 tests/e2e-browser.py",

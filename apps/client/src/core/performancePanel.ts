@@ -11,6 +11,7 @@ export class PerformancePanel {
   private elapsed = 0;
   private fps = 0;
   private p95 = 0;
+  private inputToRenderMs: number | null = null;
 
   constructor() {
     this.panel.hidden = new URLSearchParams(location.search).get('perf') !== '1';
@@ -24,11 +25,13 @@ export class PerformancePanel {
   };
 
   metrics() {
-    return { fps: this.fps, frameP95Ms: this.p95 };
+    return { fps: this.fps, frameP95Ms: this.p95, inputToRenderMs: this.inputToRenderMs };
   }
 
-  update(delta: number, now: number, transport: RoomTransport, calls: number): void {
+  update(delta: number, now: number, transport: RoomTransport, calls: number, inputAt: number | null): void {
     if (document.hidden || delta <= 0) return;
+    if (transport.session.localRole !== 'B' || !transport.isSimActive()) this.inputToRenderMs = null;
+    else if (inputAt !== null && now >= inputAt) this.inputToRenderMs = now - inputAt;
     this.samples.push(delta);
     this.elapsed += delta;
     if (this.elapsed < 500) return;
@@ -43,6 +46,7 @@ export class PerformancePanel {
       format(net?.rttMs), format(net?.jitterMs, 1), format(net?.snapshotHz),
       format(net?.snapshotAgeMs), format(net?.predictionError, 3),
       format(net?.pendingInputs), format(net?.serverTickMs, 3),
+      format(this.inputToRenderMs, 1),
     ];
     this.rows.forEach((row, i) => {
       if (row.textContent !== values[i]) row.textContent = values[i];

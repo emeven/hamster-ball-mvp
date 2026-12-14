@@ -21,6 +21,13 @@ function clampLane(value: number): LaneIndex {
   return 0;
 }
 
+/** Shared by the physics tick and the remote lane animation on the display clock. */
+export function advanceLaneX(x: number, lane: LaneIndex, speed: number, dt: number): number {
+  const target = lane * GAME_CONSTANTS.LANE_WIDTH;
+  const next = x + (target - x) * (1 - Math.exp(-speed * dt));
+  return Math.abs(target - next) < 0.005 ? target : next;
+}
+
 /**
  * 确定性双人共控仓鼠球步进核心（前后端直接复用）：
  * - 玩家 A 负责水平轴（离散三轨切换 + 低姿冲刺 + 空中微调）
@@ -118,13 +125,8 @@ export function stepBallSimulation(
   }
 
   // 水平平滑吸附（由当前生态区 physicsModifiers.laneLerpSpeed 控制干脆或微滑手感）
-  const desiredX = state.targetLane * C.LANE_WIDTH;
   const prevX = state.x;
-  const lerpAlpha = 1 - Math.exp(-physics.laneLerpSpeed * dt);
-  state.x += (desiredX - state.x) * lerpAlpha;
-  if (Math.abs(desiredX - state.x) < 0.005) {
-    state.x = desiredX;
-  }
+  state.x = advanceLaneX(prevX, state.targetLane, physics.laneLerpSpeed, dt);
   state.vx = (state.x - prevX) / dt;
 
   // 4. 玩家 B：可变高度弹跳 + 跳跃输入缓冲 + 土狼时间 + 空中下砸

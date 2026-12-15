@@ -6,7 +6,7 @@
 - [DEC-022](00-project/decisions.md) · 已批准 LEVEL-002《失控购物车》纸面白盒设计，任务范围见 PROD-003
 - [GD-001 新版跑酷 GDD](01-game-design/GD-001-GDD.md)
 - [GD-002 核心操作与手感规格](01-game-design/GD-002-Controls.md)
-- [GD-003 核心参数与双人操作负担复核](01-game-design/GD-003.md) · 51 排纸面复算，追赶间距对照与双设备验证待评审
+- [GD-003 核心参数与双人操作负担复核](01-game-design/GD-003.md) · 51 排纸面复算，追赶初距及恢复上限优先试调 2.70 U，2.16 U 作对照，待双设备验证
 - [LEVEL-001 世界观与第一章《失控购物车》](02-world-level/LEVEL-001.md) · 已确认上下层商场布局（LEVEL-DEC-006）
 - [LEVEL-002《失控购物车》100 秒固定路线与双人输入表](02-world-level/LEVEL-002.md) · [00 纸面复核通过](00-project/PROD-003.md)，待交叉检查与真机验证
 - [ART-001 双鼠同球美术方向草案](04-art/ART-001.md) · [首轮方向通过](00-project/PROD-003.md)，双鼠性格已定，保留 B、D 双候选与大球构图，待真机验证

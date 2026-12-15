@@ -197,3 +197,34 @@ test('mid-round: mixed-path pong remains plausible but underestimates the uplink
   client.send('left')
   assert.equal(sent.at(-1).at,73100)
 })
+
+test('BUG-002 faster downlink invalidates the high RTT clock before the new pong',t=>{
+  const {client,receive,at,sent}=fixture(t)
+  const snap={type:'snap',state:{...createState('drill'),t:36000},tick:2160,
+    waitMs:400,start:0,last:{A:0,B:0},ack:{A:0,B:0},eventId:0,pending:[]}
+  // The minimum is still usable at the next pong but expires before
+  // the switch. The last complete measurement remains fresh.
+  at(35710)
+  receive({type:'pong',at:35200,now:35300})
+  at(36616)
+  receive({...snap,now:36203})
+  receive({type:'pong',at:36100,now:36203})
+  assert.equal(client.metrics().offset,-155)
+  // Queue drains. The first snapshot prompts resampling but still fits
+  // the clock bounds. The second proves the previous mapping impossible.
+  at(37000)
+  receive({...snap,now:36650})
+  assert.equal(client.metrics().offset,-155)
+  receive({...snap,now:36880})
+  assert.equal(client.metrics().offset,103)
+  at(37100)
+  receive({type:'pong',at:36999,now:37000})
+  assert.equal(client.metrics().offset,103)
+  assert.ok(client.send('left'))
+  const edge=sent.at(-1)
+  assert.ok(edge.at>37100+480-snap.waitMs && edge.at<=37100+480)
+  at(37600)
+  receive({type:'pong',at:37000,now:37480})
+  assert.equal(client.metrics().offset,180)
+  assert.equal(sent.filter(m=>m.type==='input').length,1)
+})

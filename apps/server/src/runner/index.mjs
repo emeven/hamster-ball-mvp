@@ -12,8 +12,17 @@ const clock = () => performance.now();
 const canPrepare = phase => ['waiting', 'won', 'lost'].includes(phase);
 
 export function waitSteps(a, b) {
-  if (Math.min(a.length, b.length) < 3) return 8;
   const p95 = xs => [...xs].sort((x,y) => x-y)[Math.ceil(xs.length*.95)-1];
+  // BUG-002: above 350 ms the midpoint leaves <25 ms in the 200 ms
+  // budget. Require repeated evidence on the same link, even if the other
+  // endpoint is still warming up. Reserve 100 ms for jitter and round up
+  // to 50 ms tiers (3 ticks), with a hard ceiling of 400 ms.
+  const slow = [a,b].filter(xs => xs.length >= 3 && xs.filter(ms => ms > 350).length >= 2);
+  if (slow.length) {
+    const transit = Math.max(...slow.map(p95)) / 2;
+    return Math.min(24, 3 * Math.ceil((transit + 100) / 50));
+  }
+  if (Math.min(a.length, b.length) < 3) return 8;
   const rtt = Math.max(p95(a), p95(b));
   return rtt <= 60 ? 3 : rtt <= 120 ? 5 : rtt <= 200 ? 8 : 12;
 }
@@ -88,7 +97,9 @@ class Room {
     seat.samples = [];
     if (this.phase === 'paused' && this.seats.every(s => s.ws)) {
       this.phase = 'running';
-      this.waitMs = waitSteps(...this.seats.map(s => s.samples)) * DT;
+      // A fresh socket has no probes yet. Never fast-forward the sealed
+      // timeline by cutting the negotiated budget on resume.
+      this.waitMs = Math.max(this.waitMs, waitSteps(...this.seats.map(s => s.samples)) * DT);
       this.start = clock() - this.frozenAt;
     }
     this.notify();

@@ -5,7 +5,7 @@ with sync_playwright() as pw:
     b=browser(pw)
     a,m=pair(b)
     for i in range(23):
-        a.keyboard.press('F8')
+        a.click('#mark')
     a.click('#net')
     a.wait_for_function("""()=>{
       const rows=document.querySelectorAll('#incidents>div')
@@ -37,4 +37,5 @@ with sync_playwright() as pw:
     a.keyboard.press('ArrowRight')
     a.wait_for_function('squeakReport().state.x===1.25')
     assert a.locator('#diagnostics').is_hidden()
+    assert a.locator('#mark').is_hidden()
     b.close()

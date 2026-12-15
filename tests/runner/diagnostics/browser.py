@@ -65,23 +65,36 @@ def run(pw):
     b = browser(pw)
     a,m = pair(b,inject=True)
     start(a,m)
+    for p in [a,m]:
+        assert p.locator('#stats').is_hidden()
+        assert p.locator('#sound + #mark').is_visible()
+        assert p.evaluate('''()=>{
+          const rect=id=>document.getElementById(id).getBoundingClientRect()
+          const [sound,mark,net]=['sound','mark','net'].map(rect)
+          const status=document.querySelector('.status').getBoundingClientRect()
+          return sound.right<=mark.left && mark.right<=net.left && net.right<=innerWidth &&
+            (status.right<=sound.left || status.top>=mark.bottom)
+        }''')
+    assert a.evaluate('''()=>window.dispatchEvent(new KeyboardEvent('keydown',
+        {key:'F8',code:'F8',cancelable:true,bubbles:true}))''')
     a.keyboard.press('ArrowRight')
     a.wait_for_timeout(450)
     m.keyboard.press('ArrowUp')
     a.keyboard.press('ArrowLeft')
     a.wait_for_timeout(525)
-    a.keyboard.press('F8')
+    a.click('#mark')
     m.keyboard.press('ArrowDown')
     a.wait_for_timeout(600)
+    m.tap('#mark')
     for p in [a,m]:
         p.click('#net')
         print(p.locator('#incidents>div>div').all_text_contents(),flush=True)
-    m.tap('#mark')
     wait_complete(a,3)
     wait_complete(m,3)
     a.locator('#incidents input').first.fill('换道复测')
     a.locator('#incidents select').first.select_option(label='换道异常')
     all_items = export(a,'#exportAll','all.json')
+    assert sorted(x['incident']['role'] for x in all_items if x['incident']['manual'])==['A','B']
     assert any(x['incident']['note']=='换道复测' for x in all_items)
     incident = next(x for x in all_items if not x['incident']['manual'] and x['incident']['role']=='A')
     print(incident['summary'],flush=True)
@@ -100,7 +113,7 @@ def run(pw):
     assert sample['incident']['incidentId']==incident['incident']['incidentId']
     a.evaluate('gameSocket.close()')
     a.wait_for_function("squeakReport().info.phase==='paused'")
-    a.keyboard.press('F8')
+    a.click('#mark')
     a.wait_for_timeout(1000)
     partial = export(a,'#incidents>div button','partial.json')
     assert partial['clientA'] and partial['missingData'] and not partial['server']
@@ -111,9 +124,7 @@ def run(pw):
     a.click('#swap')
     a.wait_for_function("squeakReport().info.role==='B'")
     start(a,m)
-    m.click('#net')
     m.tap('#mark')
-    m.click('#net')
     touch = m.context.new_cdp_session(m)
     for event,points in [('touchStart',[{'x':150,'y':450}]),('touchMove',[{'x':230,'y':450}]),('touchEnd',[])]:
         touch.send('Input.dispatchTouchEvent',{'type':event,'touchPoints':points})

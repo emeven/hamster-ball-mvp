@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="844" viewBox="0 0 390 844">
+<title>Squeak Out · A2 · Mobile · 本人已准备</title>
+<defs>
+<linearGradient id="ticket" x2="0%" y2="100%"><stop stop-color="#fffef4"/><stop offset="1" stop-color="#ffe3ae"/></linearGradient>
+<linearGradient id="locked" x2="0%" y2="100%"><stop stop-color="#909094"/><stop offset="1" stop-color="#56575f"/></linearGradient>
+<filter id="shade" x="-50%" y="-80%" width="200%" height="270%"><feGaussianBlur in="SourceAlpha" stdDeviation="2" result="blur"/><feOffset in="blur" dy="2" result="offset"/><feMerge><feMergeNode in="offset"/><feMergeNode in="offset"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<g font-family="Noto Sans CJK SC, PingFang SC, sans-serif" font-weight="700" text-anchor="middle"><g id="exit" transform="translate(10 16)"><rect width="96" height="34" rx="19" fill="url(#ticket)" stroke="#c38b3f"/><text x="48" y="22" font-size="14" fill="#472419">← 退出房间</text></g>
+<g id="utilities" transform="translate(161 16) scale(0.64)"><rect width="342" height="52" rx="26" fill="#282031" fill-opacity=".58"/><path d="M16 21h7l8-7v24l-8-7h-7Z M72 34v-7h4v7zm7 0V22h4v12zm7 0V17h4v17zm7 0V12h4v22z M199 15h18l-4 6 4 6h-18Z" fill="white"/><path d="M36 20q6 6 0 12m5-17q11 11 0 22M199 14v24M57 15v22m124-22v22" stroke="white" stroke-width="2" fill="none"/><text x="136" y="34" font-size="21" fill="#fff">32 ms</text><text x="273" y="34" font-size="21" fill="#fff">记录问题</text></g>
+<g id="hamster-local-ready" transform="translate(90 217)" filter="url(#shade)">
+<text x="-10" y="0" font-size="20" fill="#fff">你 · 已准备</text>
+<g transform="translate(9 0) scale(0.54)"><path d="M78 -16l10 10 21-24" fill="none" stroke="#45ef8a" stroke-width="7"/><path d="M-106 13H74" stroke="#78ffbd" stroke-width="3" stroke-linecap="round"/></g>
+<text x="0" y="30" font-size="15" fill="#fff">左右滑动换道</text></g>
+<g id="mouse-peer-waiting" transform="translate(285 217)" filter="url(#shade)">
+<text x="-10" y="0" font-size="20" fill="#fff">队友 · 未准备</text>
+<g transform="translate(9 0) scale(0.54)"><circle cx="112" cy="-14" r="15" fill="none" stroke="white" stroke-width="4"/></g>
+<text x="0" y="30" font-size="15" fill="#fff">上滑跳 · 下滑蹲 / 快落</text></g><g id="swap-locked" transform="translate(68 734) scale(.84)"><rect width="302" height="80" rx="40" fill="url(#locked)" stroke="#bbb" stroke-width="2"/><rect x="48" y="34" width="30" height="25" rx="5" fill="#eee"/><path d="M53 35v-7a10 10 0 0 1 20 0v7" stroke="#eee" stroke-width="5" fill="none"/><text x="173" y="37" font-size="29" fill="#fff">交换角色</text><text x="173" y="64" font-size="20" fill="#fff">角色已锁定</text></g>
+<g id="cancel-ready" transform="translate(54 648) scale(.8)"><path d="M22 0H330Q352 0 352 22V27a13 13 0 0 0 0 26V58Q352 80 330 80H22Q0 80 0 58V53a13 13 0 0 0 0-26V22Q0 0 22 0Z" fill="url(#ticket)" stroke="#dd8a1a" stroke-width="3"/><path d="M28 10v60m296-60v60" stroke="#c7791c" stroke-width="3" stroke-dasharray="6 6"/><text x="176" y="55" font-size="41" fill="#472419">取消准备</text></g></g></svg>

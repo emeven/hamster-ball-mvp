@@ -52,7 +52,10 @@ with sync_playwright() as pw:
             m.keyboard.press(['ArrowUp','ArrowDown'][i%2])
             a.wait_for_timeout(450)
         before=a.evaluate('samples.splice(0)')
-        a.keyboard.press('F8')
+        if mode=='off':
+            assert a.locator('#mark').is_hidden()
+        else:
+            a.click('#mark')
         a.wait_for_timeout(6800)
         after=a.evaluate('samples')
         assert a.evaluate('squeakReport().state.x===0')

@@ -72,10 +72,8 @@ export function setup(view,graphics,hz) {
   worker.postMessage({type:'list'})
   $('diagnostics').hidden=false
   $('mark').onclick=()=>log.mark()
+  $('mark').hidden=false
   $('exportAll').onclick=()=>worker.postMessage({type:'download'})
-  window.addEventListener('keydown',e=>{
-    if (e.key==='F8' && !e.repeat) { e.preventDefault(); log.mark() }
-  })
   window.addEventListener('pagehide',()=>log.stop('pagehide'))
   window.addEventListener('resize',()=>log.visibility())
   document.addEventListener('visibilitychange',()=>log.visibility())

@@ -22,7 +22,7 @@ with sync_playwright() as pw:
     a.wait_for_function('framesSeen.at(-1)?.predicted.t>=37100',timeout=43000,polling=5)
     a.keyboard.press('ArrowLeft')
     a.wait_for_timeout(400)
-    a.keyboard.press('F8')
+    a.click('#mark')
     a.click('#net')
     wait_complete(a,2)
     a.wait_for_timeout(1500)

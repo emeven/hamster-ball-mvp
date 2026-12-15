@@ -5,7 +5,7 @@
 - [GD-001 新版跑酷 GDD](01-game-design/GD-001-GDD.md)
 - [GD-002 核心操作与手感规格](01-game-design/GD-002-Controls.md)
 - [GD-001 / GD-002 部门交接单](01-game-design/GD-001-002-Handoff.md)
-- [LEVEL-001 世界观与第一章《失控购物车》](02-world-level/LEVEL-001.md) · [部门交接单](02-world-level/LEVEL-001-Handoff.md)
+- [LEVEL-001 世界观与第一章《失控购物车》](02-world-level/LEVEL-001.md) · 已确认上下层商场布局（LEVEL-DEC-006）
 - [TECH-002 技术架构与联机同步方案](06-technical/TECH-002-V0.3.md)
 - [TECH-002 部门交接单](06-technical/TECH-002-Handoff.md)
 

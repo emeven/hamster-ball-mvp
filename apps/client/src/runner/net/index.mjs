@@ -91,6 +91,7 @@ export function connect({
   function receive(msg) {
     const time = lastReceived = now()
     if (msg.type === 'error') return fail(msg.message)
+    if (msg.type === 'probe') return write({type:'probe',at:msg.at})
     if (msg.type === 'pong') {
       // A historical minimum RTT can describe the opposite link asymmetry.
       // Keep the low-RTT estimator, but bound its lifetime by wall time.

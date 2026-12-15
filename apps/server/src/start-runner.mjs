@@ -1,0 +1,18 @@
+// Deliberately separate from the V0.1 listener and its Colyseus upgrade handler.
+import http from 'node:http';
+import {fileURLToPath} from 'node:url';
+import express from 'express';
+import {attachRunner} from './runner/index.mjs';
+const app = express();
+const dir = path => fileURLToPath(new URL(path, import.meta.url));
+app.disable('x-powered-by');
+app.get('/', (_, res) => res.redirect('/v3/'));
+app.get('/health', (_, res) => res.json({ok:true, service:'squeak-out-runner'}));
+app.use('/v3/three', express.static(dir('../../client/node_modules/three/build/')));
+app.use('/v3/shared', express.static(dir('../../../packages/shared/src/runner/')));
+app.use('/v3', express.static(dir('../../client/src/runner/')));
+const server = http.createServer(app);
+attachRunner(server);
+server.listen(Number(process.env.RUNNER_PORT || 2568), () => {
+  console.log('Squeak Out → http://localhost:' + server.address().port + '/v3/');
+});

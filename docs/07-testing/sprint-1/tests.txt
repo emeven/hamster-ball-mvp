@@ -1,0 +1,28 @@
+$ node --test tests/runner/*.test.mjs
+✔ T08a authoritative RTT profiles (slower endpoint, inclusive cutoffs) (3.510224ms)
+✔ T08d/T10b duplicate packet, stale round, role spoof, disconnect & resume (4549.735161ms)
+✔ T02/T08/T10 sample with delayed joiner, victory and same-route retry (20243.918259ms)
+ℹ {"role":"B","rtt":20.428570000000036,"waitMs":200,"rejected":0,"hp":5}
+ℹ {"role":"A","rtt":261.03645999999935,"waitMs":200,"rejected":0,"hp":5}
+✔ T01 mirrored reversals before, at and beyond the middle, including sub-tick offsets (56.005912ms)
+✔ T02 40 groups, 51 positive thickness rows, unchanged 03→04 entrance (4.14665ms)
+✔ T02 fixed route A and 180 ms double-switch comparison (156.805584ms)
+✔ T02 fixed route C and 180 ms double-switch comparison (40.634068ms)
+✔ T02 fixed route B and 180 ms double-switch comparison (25.4721ms)
+✔ T02 fixed route D and 180 ms double-switch comparison (28.112842ms)
+✔ T02 04 middle wall edge, paired input necessity and 150 ms clearance (22.567395ms)
+✔ T03 jump buffer 120 ms inclusive, landing after fast drop, simultaneous up/down (2.069849ms)
+✔ T04/T05 immediate crouch, renewal window, recovery, jump interrupt (12.875914ms)
+✔ T05c/d second bar requires renewal, 25/26 hits shift 27 exit by 174.8 ms (202.384695ms)
+✔ T06/T07 contact persists, one hit, controls available, and T11d protection boundary (11.519378ms)
+✔ T11c caught on third or second impact at 33–35 depending on trial gap (47.713317ms)
+✔ T11e within one tick finish wins exact tie only, fatal impact at −1/0/+1 ms (0.328484ms)
+✔ T11b full high-speed loss, T11e pursuit and finish in one tick (1.106813ms)
+ℹ tests 17
+ℹ suites 0
+ℹ pass 17
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 25343.584573

@@ -1,0 +1,287 @@
+// V0.3 isolated, single-process authoritative rooms. Only the server commits events.
+import { randomUUID } from 'node:crypto';
+import { WebSocketServer, WebSocket } from 'ws';
+import { createState, step } from '../../../../packages/shared/src/runner/sim/index.mjs';
+import { getLayout } from '../../../../packages/shared/src/runner/levels/index.mjs';
+
+import { DT, controls, PATH, validCode } from '../../../../packages/shared/src/runner/protocol/index.mjs';
+const clock = () => performance.now();
+
+const canPrepare = phase => ['waiting', 'won', 'lost'].includes(phase);
+
+export function waitSteps(a, b) {
+  if (Math.min(a.length, b.length) < 3) return 8;
+  const p95 = xs => [...xs].sort((x,y) => x-y)[Math.ceil(xs.length*.95)-1];
+  const rtt = Math.max(p95(a), p95(b));
+  return rtt <= 60 ? 3 : rtt <= 120 ? 5 : rtt <= 200 ? 8 : 12;
+}
+
+function send(ws, message) {
+  if (ws?.readyState !== WebSocket.OPEN) return;
+  if (ws.bufferedAmount > 512 * 1024) return ws.terminate();
+  ws.send(JSON.stringify(message));
+}
+
+class Room {
+  constructor({code, mode, gap}) {
+    this.code = code;
+    this.mode = ['sample','drill','full'].includes(mode) ? mode : 'full';
+    this.gap = gap === 2.16 ? gap : 2.70;
+    this.layout = getLayout(this.mode, this.gap);
+    this.seats = [];
+    this.round = 0;
+    this.phase = 'waiting';
+    this.reset();
+  }
+
+  reset() {
+    this.state = createState(this.mode, this.gap);
+    this.start = 0;
+    this.waitMs = DT * 8;
+    this.pending = [];
+    this.eventId = this.tick = 0;
+    this.last = {A:0,B:0};
+    this.ack = {A:0,B:0};
+    this.executedAt = {A:0,B:0};
+    for (const seat of this.seats) {
+      seat.receipts.clear();
+      seat.lastAt = 0;
+    }
+  }
+
+  broadcast(msg) {
+    for (const seat of this.seats) send(seat.ws, msg);
+  }
+
+  snap() {
+    const {round,start,phase,state,tick,eventId,waitMs,ack,last,pending,executedAt} = this;
+    return {type:'snap',round,start,phase,state,tick,eventId,waitMs,ack,last,pending,executedAt,now:clock()};
+  }
+
+  notify() {
+    const {code,mode,gap,round,phase,layout,start,waitMs} = this;
+    const players = this.seats.filter(s => s.ws).length;
+    for (const seat of this.seats) {
+      send(seat.ws, {type:'info',code,mode,gap,round,phase,layout,start,waitMs,players,
+        ready:seat.ready, otherReady:this.seats.some(s => s !== seat && s.ready),
+        role:seat.role,token:seat.token,now:clock()});
+    }
+    this.broadcast(this.snap());
+  }
+
+  join(ws, token) {
+    let seat = this.seats.find(s => s.token === token);
+    if (!seat) {
+      if (token || this.seats.length >= 2) return;
+      seat = {role:this.seats.some(s => s.role === 'A') ? 'B':'A',
+        ready:false,token:randomUUID(),receipts:new Map(),lastAt:0};
+      this.seats.push(seat);
+    }
+    const old = seat.ws;
+    seat.ws = ws;
+    old?.close(4001, 'replaced');
+    seat.samples = [];
+    if (this.phase === 'paused' && this.seats.every(s => s.ws)) {
+      this.phase = 'running';
+      this.waitMs = waitSteps(...this.seats.map(s => s.samples)) * DT;
+      this.start = clock() - this.frozenAt;
+    }
+    this.notify();
+    return seat;
+  }
+
+  disconnect(seat, leave) {
+    seat.ws = null;
+    seat.offlineSince = clock();
+    for (const s of this.seats) s.ready = false;
+    if (leave) {
+      this.seats.splice(this.seats.indexOf(seat),1);
+      this.round++;
+      this.phase = 'waiting';
+      this.reset();
+    } else if (this.phase === 'countdown') {
+      this.phase = 'waiting';
+    } else if (this.phase === 'running') {
+      this.frozenAt = clock() - this.start;
+      this.phase = 'paused';
+    }
+    this.notify();
+  }
+
+  command(seat, m) {
+    if (m.type === 'input') return this.input(seat,m);
+    if (m.type === 'sync') return send(seat.ws,this.snap());
+    if (m.round !== this.round || !canPrepare(this.phase)) return;
+    if (m.type === 'swap' && this.seats.length === 2) {
+      for (const s of this.seats) {
+        s.role = s.role === 'A' ? 'B':'A';
+        s.ready = false;
+      }
+    } else if (m.type === 'ready') {
+      if (m.layout?.digest !== this.layout.digest) {
+        return send(seat.ws,{type:'error',message:'路线版本不同，请双方刷新页面'});
+      }
+      seat.ready = true;
+      if (this.seats.length === 2 && this.seats.every(s => s.ws && s.ready)) {
+        this.round++;
+        this.reset();
+        this.start = clock()+3000;
+        this.phase = 'countdown';
+      }
+    } else return;
+    this.notify();
+  }
+
+  receipt(seat, input, status, reason, lateMs) {
+    const {round,seq,role} = input;
+    const ack = {type:'ack',round,seq,role,status,reason,lateMs,
+      ...input.timing, effectiveAt:status === 'rejected' ? null : input.at,
+      tick:this.tick, sealedThrough:this.state.t, waitMs:this.waitMs};
+    if (round === this.round && role === seat.role && Number.isSafeInteger(seq)) {
+      seat.receipts.set(seq,ack);
+      if (seat.receipts.size > 512) seat.receipts.delete(seat.receipts.keys().next().value);
+    }
+    send(seat.ws,ack);
+  }
+
+  input(seat,{role,round,seq,at,action}) {
+    const now = clock()-this.start;
+    const input = {role,round,seq,at,action,
+      timing:{receivedGameTime:now, sealedOnArrival:this.state.t}};
+    const reject = (reason,late) => this.receipt(seat,input,'rejected',reason,late);
+    if (round !== this.round) return reject('round');
+    if (role !== seat.role) return reject('role');
+    if (seat.receipts.has(seq)) return send(seat.ws,seat.receipts.get(seq));
+    if (this.phase !== 'running') return reject('phase');
+    if (!controls[role].includes(action)) return reject('action');
+    if (!Number.isSafeInteger(seq) || seq <= this.last[role]) return reject('seq');
+    if (!Number.isFinite(at) || at > now+DT) return reject('clock');
+    if (at < this.state.t || (this.tick > 0 && at === this.state.t)) {
+      return reject('late',this.state.t-at);
+    }
+    if (at < seat.lastAt) return reject('order');
+    input.at = seat.lastAt = Math.min(now,at);
+    this.last[role] = seq;
+    this.pending.push(input);
+    this.pending.sort((a,b) => a.at-b.at);
+    this.broadcast({type:'input',...input});
+    this.receipt(seat,input,'received');
+  }
+
+  advance(now) {
+    if (this.phase === 'countdown' && now >= this.start) {
+      this.waitMs = waitSteps(...this.seats.map(s => s.samples)) * DT;
+      this.phase = 'running';
+      this.notify();
+    }
+    if (this.phase !== 'running') return;
+    const target = Math.floor((now-this.start-this.waitMs)/DT);
+    const previous = this.tick;
+    while (this.tick < target) {
+      const end = ++this.tick * DT;
+      const batch = [];
+      while (this.pending.length && this.pending[0].at <= end) batch.push(this.pending.shift());
+      const events = step(this.state,end-this.state.t,batch);
+      for (const input of batch) {
+        const seat = this.seats.find(s => s.role === input.role);
+        this.ack[input.role] = input.seq;
+        this.executedAt[input.role] = input.at;
+        const buffered = input.role === 'B' && events.some(e =>
+          Math.abs(e.at-input.at) < 1e-7 && e.type === (input.action === 'up' ? 'buffer' : 'extend'));
+        this.receipt(seat,input,buffered ? 'buffered' : 'executed');
+      }
+      for (const event of events) {
+        this.broadcast({type:'event',round:this.round,eventId:++this.eventId,event});
+      }
+      if (this.state.status !== 'running') {
+        this.phase = this.state.status;
+        for (const s of this.seats) s.ready = false;
+        this.pending = [];
+        return this.notify();
+      }
+    }
+    if ((previous >> 1) !== (this.tick >> 1)) this.broadcast(this.snap());
+  }
+}
+
+export function attachRunner(httpServer) {
+  const wss = new WebSocketServer({server:httpServer,path:PATH,maxPayload:8192});
+  const rooms = new Map();
+  wss.on('connection', ws => {
+    let room, seat;
+    let lastPong = clock(), sentAt = -1, count = 0, since = lastPong;
+    function probe() {
+      if (clock()-lastPong > 5000) return ws.terminate();
+      if (ws.readyState !== WebSocket.OPEN || sentAt >= 0) return;
+      sentAt = clock();
+      ws.ping(String(sentAt));
+    }
+    ws.on('pong', data => {
+      if (sentAt < 0 || data.toString() !== String(sentAt)) return;
+      lastPong = clock();
+      if (seat?.ws === ws) {
+        seat.samples.push(lastPong - sentAt);
+        if (seat.samples.length > 30) seat.samples.shift();
+      }
+      sentAt = -1;
+    });
+    const heartbeat = setInterval(probe,400);
+    const deadline = setTimeout(() => ws.terminate(),10000);
+    ws.on('error', () => ws.terminate());
+    ws.on('close', () => {
+      clearTimeout(deadline);
+      clearInterval(heartbeat);
+      if (seat?.ws === ws) room.disconnect(seat,false);
+    });
+    ws.on('message', data => {
+      const now = clock();
+      if (now-since > 1000) { since = now; count = 0; }
+      if (++count > 120) return ws.close(1008,'rate');
+      let m;
+      try { m = JSON.parse(data.toString()); }
+      catch { return ws.close(1007,'json'); }
+      if (!m || typeof m.type !== 'string') return;
+      if (m.type === 'ping') return send(ws,{type:'pong',at:m.at,now});
+      if (!seat) {
+        if (m.type !== 'join' || typeof m.code !== 'string' || !validCode(m.code)) {
+          send(ws,{type:'error',message:'请输入六位房间号'});
+          return ws.close(1008);
+        }
+        room = rooms.get(m.code);
+        if (!room && !m.token && rooms.size < 256) {
+          room = new Room(m);
+          rooms.set(m.code,room);
+        }
+        seat = room?.join(ws,m.token);
+        if (!seat) {
+          send(ws,{type:'error',message:m.token?'重连已过期，请重新加入':'房间已满，请换一个房间号'});
+          return ws.close(1008);
+        }
+        clearTimeout(deadline);
+        probe();
+        return;
+      }
+      if (seat.ws !== ws) return;
+      if (m.type === 'leave') {
+        room.disconnect(seat,true);
+        if (!room.seats.length) rooms.delete(room.code);
+        return ws.close();
+      }
+      if (room.phase === 'countdown') room.advance(now);
+      room.command(seat,m);
+    });
+  });
+
+  const timer = setInterval(() => {
+    const now = clock();
+    for (const room of rooms.values()) {
+      for (const seat of room.seats.slice()) {
+        if (!seat.ws && now-seat.offlineSince > 60000) room.disconnect(seat,true);
+      }
+      if (!room.seats.length) rooms.delete(room.code);
+      else room.advance(now);
+    }
+  }, 1000/120);
+  wss.on('close',() => clearInterval(timer));
+  return wss;
+}

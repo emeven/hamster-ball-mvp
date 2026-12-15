@@ -1,0 +1,309 @@
+import { createState, step } from '@hamster/shared/src/runner/sim/index.mjs'
+import { getLayout } from '@hamster/shared/src/runner/levels/index.mjs'
+
+import { DT as tick, PATH, controls } from '@hamster/shared/src/runner/protocol/index.mjs'
+
+const now = () => performance.now()
+const key = input => input.role + input.seq
+const p95 = values => values.sort((a,b) => a-b)[Math.ceil(values.length * .95)-1] ?? null
+
+// Replay an unsealed suffix only. Physics always starts at an authoritative
+// tick. The fractional step belongs to this render, never the following one.
+function replay(base, target, pending) {
+  const state = structuredClone(base)
+  // A snapshot may overtake an unacknowledged edge. Project it at the
+  // beginning of this suffix only, without changing the original timestamp
+  // or replaying any sealed physics. The authority can still reject it.
+  // Never shift a jump or extend its buffer.
+  const commands = Array.from(pending.values(), input =>
+    input.role === 'A' && input.at < base.t ? {...input,at:base.t} : input).sort((a,b) => a.at-b.at || a.seq-b.seq)
+  let i = 0, steps = 0
+  while (state.status === 'running' && target > state.t + 1e-7 && steps < 122) {
+    const end = Math.min(state.t + tick, target)
+    const first = i
+    while (i < commands.length && commands[i].at <= end) i++
+    step(state, end-state.t, commands.slice(first,i))
+    steps++
+  }
+  return { state, steps }
+}
+
+export function connect({
+  trace = globalThis.squeakTrace, code, mode = 'full', gap = 2.70, onChange = () => {}, onEvent = () => {},
+  url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + PATH
+}) {
+  let info = {code, role:null, mode, gap, players:0, ready:false, otherReady:false, phase:'connecting', round:0}
+  let terminalUpdate, layout, token, socket, stopped = false, retry, retries = 0, timer
+  let start = 0, waitMs = 0, offset = 0, samples = [], lastReceived = 0
+  let base, seq, eventId, inputs, events, corrections, history, clock, previous, residual, lastDraw
+  // Optional drill telemetry. Never include credentials or retain frame logs in a normal session.
+  const pose = ({t,x,y,target,lastLane,vx,pose}) => ({t,x,y,target,lastLane,vx,pose})
+  let snapshotTick, cause, sealed, lastSync, lastProbe, drawn
+  let replaySteps, correction, syncing, longFrames, lastSubmitted
+  const pending = new Map(), records = new Map()
+  function reset() {
+    base = createState(info.mode, info.gap)
+    sealed = {A:0,B:0}
+    drawn = null
+    snapshotTick = 0
+    cause = 'reset'
+    seq = eventId = clock = correction = replaySteps = longFrames = 0
+    previous = residual = lastDraw = lastSubmitted = null
+    syncing = false
+    inputs = []; events = []; history = []; corrections = []
+    pending.clear(); records.clear()
+  }
+  reset()
+
+  function write(packet) {
+    if (stopped || socket?.readyState !== 1) return false
+    socket.send(JSON.stringify(packet))
+    return true
+  }
+  function close() {
+    write({type:'leave'})
+    stopped = true
+    clearTimeout(retry)
+    clearInterval(timer)
+    socket?.close()
+  }
+  function fail(message) {
+    close()
+    info = {...info,phase:'error',message}
+    onChange({...info})
+  }
+
+  function gameTime() {
+    return clock = Math.max(clock, now()+offset-start, base.t)
+  }
+  function ping() {
+    lastProbe = now()
+    write({type:'ping',at:lastProbe})
+  }
+  function resample(time) {
+    // A burst of rejects must not generate a burst of probes. Ignore replies
+    // still in flight from before this clock reset.
+    if (time-lastSync < 500) return
+    lastSync = time
+    samples = []
+    ping()
+  }
+  function receive(msg) {
+    const time = lastReceived = now()
+    if (msg.type === 'error') return fail(msg.message)
+    if (msg.type === 'pong') {
+      // A historical minimum RTT can describe the opposite link asymmetry.
+      // Keep the low-RTT estimator, but bound its lifetime by wall time.
+      if (msg.at < lastSync || time-msg.at > 1500) return
+      samples = samples.filter(s => time-s.at <= 1500)
+      samples.push({at:msg.at,rtt:time-msg.at,delta:msg.now-(time+msg.at)/2})
+      offset = samples.reduce((best,s) => s.rtt <= best.rtt ? s : best).delta
+      return
+    }
+    if (msg.type === 'info') {
+      if (!samples.length) offset = msg.now-time
+      const {type, token:seat, layout:serverLayout, start:epoch, waitMs:budget, now:_, ...next} = msg
+      token = seat ?? token
+      retries = 0
+      layout = getLayout(next.mode,next.gap)
+      if (layout.digest !== serverLayout?.digest) return fail('关卡版本不同，请刷新页面')
+      const changed = next.round !== info.round || next.mode !== info.mode || next.gap !== info.gap
+      info = next
+      start = epoch
+      waitMs = budget
+      if (changed) reset()
+      if (info.phase === 'paused' || info.phase === 'waiting') {
+        pending.clear()
+        residual = previous = lastDraw = lastSubmitted = null
+        clock = base.t
+      }
+      terminalUpdate = info.phase === "won" || info.phase === "lost"
+      if (!terminalUpdate) onChange({...info})
+      return
+    }
+    if (msg.round !== info.round) return
+    if (msg.type === 'snap') {
+      if (msg.tick < snapshotTick || msg.state.t < base.t) return
+      start = msg.start
+      waitMs = msg.waitMs
+      base = msg.state
+      snapshotTick = msg.tick
+      cause ??= 'snapshot'
+      sealed = msg.ack
+      eventId = Math.max(eventId,msg.eventId)
+      seq = Math.max(seq,msg.last[info.role])
+      syncing = false
+      history.push(base)
+      while (history.length > 1 && base.t-history[0].t > 2000) history.shift()
+      for (const [id,input] of pending) {
+        if (input.seq <= msg.ack[input.role]) {
+          pending.delete(id)
+          const rec = records.get(id)
+          if (rec) Object.assign(rec,{sealedAt:time,sealedTick:msg.tick})
+        }
+      }
+      for (const input of msg.pending) {
+        if (input.seq > sealed[input.role]) pending.set(key(input),input)
+      }
+      if (terminalUpdate) {
+        terminalUpdate = false
+        onChange({...info})
+      }
+    } else if (msg.type === 'input') {
+      if (msg.seq <= sealed[msg.role] || records.get(key(msg))?.status === 'rejected') return
+      cause = 'forward:' + key(msg)
+      const id = key(msg)
+      pending.set(id,msg)
+      if (!records.has(id)) {
+        const record = {...msg,peerAt:time}
+        inputs.push(record)
+        records.set(id,record)
+      } else {
+        records.get(id).effectiveAt = msg.at
+      }
+    } else if (msg.type === 'ack') {
+      const record = records.get(key(msg))
+      if (!record) return
+      record.acks ??= []
+      record.acks.push({...msg,localTime:time})
+      record.receivedAt ??= time
+      if (record.ackAt != null || record.sealedAt != null && msg.status === 'rejected') return
+      if (msg.status === 'received') record.status = 'received'
+      if (msg.effectiveAt != null) {
+        record.effectiveAt = msg.effectiveAt
+        const input = pending.get(key(msg))
+        if (input) input.at = msg.effectiveAt
+      }
+      if (msg.status !== 'received') {
+        record.ackAt = time
+        Object.assign(record,{status:msg.status,reason:msg.reason,lateMs:msg.lateMs})
+      }
+      if (msg.status === 'rejected') {
+        cause = 'reject:' + key(msg) + ':' + msg.reason
+        pending.delete(key(msg))
+        if (['clock','late','order'].includes(msg.reason)) {
+          if (msg.reason === 'clock') {
+            if (Number.isFinite(msg.receivedGameTime)) offset = start + msg.receivedGameTime - time
+            clock = base.t
+          }
+          resample(time)
+        }
+      }
+    } else if (msg.type === 'event' && msg.eventId > eventId) {
+      eventId = msg.eventId
+      events.push({eventId,...msg.event})
+      onEvent({...msg.event,eventId})
+    }
+  }
+  function open() {
+    socket = new WebSocket(url)
+    samples = []
+    lastReceived = now()
+    lastSync = -Infinity
+    socket.onopen = () => {
+      write({type:'join',code,mode,gap,token})
+      ping()
+    }
+    socket.onmessage = e => { if (!stopped) receive(JSON.parse(e.data)) }
+    socket.onclose = event => {
+      clearInterval(timer)
+      if (stopped) return
+      if (event.code === 4001) return fail("座位已在另一页面恢复")
+      if (++retries > 8) return fail('连接中断，请重新加入房间')
+      residual = previous = lastDraw = lastSubmitted = null
+      pending.clear()
+      clock = base.t
+      info = {...info,phase:token?'paused':'connecting',message:'正在恢复连接…'}
+      onChange({...info})
+      retry = setTimeout(open,Math.min(2000,250*retries))
+    }
+    timer = setInterval(() => {
+      if (now()-lastReceived > 5000) socket.close()
+      else if (samples.length < 3 || now()-lastProbe >= 350) ping()
+    },100)
+  }
+  open()
+
+  function send(action,touchStartMs) {
+    if (info.phase !== 'running' || syncing ||
+      !controls[info.role]?.includes(action)) return false
+    const input = {type:'input',role:info.role,action,seq:++seq,round:info.round,at:gameTime()}
+    const record = {...input,status:'sent',sentAt:now(),touchStartMs,offset,start,waitMs,snapshotTick}
+    if (!write(input)) return false
+    inputs.push(record)
+    records.set(key(input),record)
+    pending.set(key(input),input)
+    residual = null
+    return true
+  }
+
+  function frame() {
+    if (info.phase === 'countdown') return {...base,countdownMs:Math.max(0,start-now()-offset)}
+    if (info.phase !== 'running') return {...base}
+    const target = gameTime()
+    if (target-base.t > 2000) {
+      if (!syncing) syncing = write({type:'sync'})
+      return previous ?? base
+    }
+    const {state,steps} = replay(base,target,pending)
+    replaySteps = steps
+    // Compare at the same game time. Only smooth small visual reconciliation,
+    // never write it to physics or delay a new local turn.
+    if (previous && previous.t >= base.t && previous.t < target && previous.t > 0) {
+      const corrected = replay(base,previous.t,pending).state
+      const dx = previous.x-corrected.x, dy = previous.y-corrected.y
+      correction = Math.max(Math.abs(dx)/1.25,Math.abs(dy)/.85)
+      if (correction > .0001) {
+        corrections.push({at:target,correction,cause,snapshotTick,before:pose(previous),after:pose(corrected)})
+        residual = correction > .25 || previous.hits !== corrected.hits ||
+          (previous.y===0)!==(corrected.y===0) ? null :
+          {dx,dy,at:target,duration:correction <= .05 ? 50 : 100}
+      }
+    }
+    previous = state
+    lastDraw = state.t
+    const fade = residual && 1-(target-residual.at)/residual.duration
+    // HUD and terminal states are committed only by the server.
+    const display = {...state,hp:base.hp,hits:base.hits,status:base.status,reason:base.reason,
+      x:state.x+(fade > 0 ? residual.dx*fade : 0),
+      y:state.y+(fade > 0 ? residual.dy*fade : 0)}
+    if (typeof trace === 'function') drawn = {round:info.round,role:info.role,time:now(),offset,start,waitMs,snapshotTick,
+      pending:[...pending.keys()],base:pose(base),predicted:pose(state),display:pose(display),cause}
+    cause = null
+    return display
+  }
+  function submitted() {
+    const stamp = now()
+    if (info.phase !== 'running' || lastDraw == null) return
+    if (lastSubmitted && stamp-lastSubmitted > 50) longFrames++
+    lastSubmitted = stamp
+    if (drawn) {
+      trace({...drawn,submittedAt:stamp})
+      drawn = null
+    }
+    for (const rec of inputs) {
+      if (rec.submittedAt == null && rec.at <= lastDraw && rec.status !== 'rejected') {
+        rec.submittedAt = stamp
+        rec.displayMs = stamp + offset - start - rec.at
+      }
+    }
+  }
+  function metrics() {
+    const local = inputs.filter(r => r.sentAt != null && r.status !== 'rejected')
+    const rtt = samples.at(-1)?.rtt ?? 0
+    return {
+      rtt,waitMs,offset,jitter:Math.abs(rtt-(samples.at(-2)?.rtt ?? rtt)),
+      replaySteps,snapshotAge:Math.max(0,clock-base.t),correction,longFrames,
+      rejected:inputs.filter(i=>i.status==='rejected').length,
+      localP95:p95(local.filter(r=>r.submittedAt).map(r=>r.submittedAt-r.sentAt)),
+      peerP95:p95(inputs.filter(r=>r.peerAt && r.submittedAt).map(r=>r.displayMs)),
+      ackP95:p95(local.filter(r=>r.ackAt).map(r=>r.ackAt-r.sentAt))
+    }
+  }
+  return {
+    ready:()=>write({type:'ready',round:info.round,layout}),
+    swap:()=>write({type:'swap',round:info.round}),
+    send,close,frame,submitted,metrics,
+    report:()=>structuredClone({info,metrics:metrics(),inputs,events,state:base,layout,corrections})
+  }
+}

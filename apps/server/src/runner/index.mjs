@@ -1,4 +1,6 @@
 // V0.3 isolated, single-process authoritative rooms. Only the server commits events.
+import { RoomLog } from './diagnostics/index.mjs';
+import { guard } from '../../../../packages/shared/src/runner/diagnostics/index.mjs';
 import { randomUUID } from 'node:crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createState, step } from '../../../../packages/shared/src/runner/sim/index.mjs';
@@ -32,6 +34,7 @@ class Room {
     this.round = 0;
     this.phase = 'waiting';
     this.reset();
+    this.log = guard(new RoomLog(this));
   }
 
   reset() {
@@ -40,6 +43,7 @@ class Room {
     this.waitMs = DT * 8;
     this.pending = [];
     this.eventId = this.tick = 0;
+    this.log?.restart();
     this.last = {A:0,B:0};
     this.ack = {A:0,B:0};
     this.executedAt = {A:0,B:0};
@@ -59,6 +63,7 @@ class Room {
   }
 
   notify() {
+    this.log.phase();
     const {code,mode,gap,round,phase,layout,start,waitMs} = this;
     const players = this.seats.filter(s => s.ws).length;
     for (const seat of this.seats) {
@@ -91,6 +96,8 @@ class Room {
   }
 
   disconnect(seat, leave) {
+    this.log.add('DISCONNECT',{role:seat.role,leave});
+    this.log.detach(seat);
     seat.ws = null;
     seat.offlineSince = clock();
     for (const s of this.seats) s.ready = false;
@@ -141,11 +148,13 @@ class Room {
       seat.receipts.set(seq,ack);
       if (seat.receipts.size > 512) seat.receipts.delete(seat.receipts.keys().next().value);
     }
+    this.log.ack(seat,ack);
     send(seat.ws,ack);
   }
 
   input(seat,{role,round,seq,at,action}) {
     const now = clock()-this.start;
+    this.log.input(seat,role,seq,action,at);
     const input = {role,round,seq,at,action,
       timing:{receivedGameTime:now, sealedOnArrival:this.state.t}};
     const reject = (reason,late) => this.receipt(seat,input,'rejected',reason,late);
@@ -181,7 +190,7 @@ class Room {
       const end = ++this.tick * DT;
       const batch = [];
       while (this.pending.length && this.pending[0].at <= end) batch.push(this.pending.shift());
-      const events = step(this.state,end-this.state.t,batch);
+      const events = step(this.state,end-this.state.t,batch,undefined,this.log.before(batch));
       for (const input of batch) {
         const seat = this.seats.find(s => s.role === input.role);
         this.ack[input.role] = input.seq;
@@ -190,6 +199,7 @@ class Room {
           Math.abs(e.at-input.at) < 1e-7 && e.type === (input.action === 'up' ? 'buffer' : 'extend'));
         this.receipt(seat,input,buffered ? 'buffered' : 'executed');
       }
+      this.log.after(events);
       for (const event of events) {
         this.broadcast({type:'event',round:this.round,eventId:++this.eventId,event});
       }
@@ -208,7 +218,7 @@ export function attachRunner(httpServer) {
   const wss = new WebSocketServer({server:httpServer,path:PATH,maxPayload:8192});
   const rooms = new Map();
   wss.on('connection', ws => {
-    let room, seat;
+    let room, seat, diagnostic;
     let lastPong = clock(), sentAt = -1, count = 0, since = lastPong;
     // Gateways can answer WS control frames themselves. Keep the heartbeat
     // for liveness, but measure the simulation budget on the game path.
@@ -244,6 +254,14 @@ export function attachRunner(httpServer) {
       try { m = JSON.parse(data.toString()); }
       catch { return ws.close(1007,'json'); }
       if (!m || typeof m.type !== 'string') return;
+      if (diagnostic) return room.log.message(diagnostic,ws,m);
+      if (!seat && m.type === 'diagConnect') {
+        room = rooms.get(m.code);
+        diagnostic = room?.log.bind(ws,m.key);
+        if (!diagnostic) return ws.close(1008);
+        clearTimeout(deadline);
+        return;
+      }
       if (m.type === 'ping') return send(ws,{type:'pong',at:m.at,now});
       if (!seat) {
         if (m.type !== 'join' || typeof m.code !== 'string' || !validCode(m.code)) {
@@ -261,6 +279,8 @@ export function attachRunner(httpServer) {
           return ws.close(1008);
         }
         clearTimeout(deadline);
+        room.log.enable(seat,m.diagnostics===true);
+        room.log.add(m.token?'RECONNECT':'JOIN',{role:seat.role});
         probe();
         return;
       }

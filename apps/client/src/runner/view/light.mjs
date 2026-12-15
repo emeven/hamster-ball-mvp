@@ -31,7 +31,8 @@ export function lightView(canvas) {
     oval(0,-8,17,14,color);
     c.restore();
   }
-  return {render(state,dt,panel){
+  let ballX,ballY;
+  return {projection:()=>({ballX,ballY,camera:null,fov:null}),render(state,dt,panel){
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w || !h) return;
     if(canvas.width!==w || canvas.height!==h){canvas.width=w;canvas.height=h}
@@ -75,7 +76,8 @@ export function lightView(canvas) {
     const squash=state.height/.85;
     oval(X,Y,size*.54,size*.10,'#8a371941');
     c.save();
-    c.translate(X,Y-size*(squash/2+y));
+    ballX=X; ballY=Y-size*(squash/2+y);
+    c.translate(ballX,ballY);
     c.scale(size/100,size*squash/100);
     oval(0,0,49,49,'#90e4f475',cream);
     mouse(-18,'#ec9c38',t*.024);

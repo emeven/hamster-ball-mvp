@@ -211,7 +211,7 @@ function contacts(p, rows, events) {
 
 // Caller authenticates and deduplicates edge inputs. The optional test track
 // permits isolated collision, deadline and replay fixtures without live rooms.
-export function step(p, dtMs, inputs = [], track) {
+export function step(p, dtMs, inputs = [], track, observe) {
   const events = [];
   if (p.status !== 'running') return events;
   const end = p.t + dtMs;
@@ -237,7 +237,11 @@ export function step(p, dtMs, inputs = [], track) {
         down ||= action === 'down';
       }
     }
+    const priorBuffer = p.bufferAt;
     actions(p, events, up, down);
+    if (observe) {
+      try { observe({...p, contacts:p.contacts.slice()}, priorBuffer); } catch {}
+    }
     // DEC-024 applies only after resolving sub-tick event times.
     if (p.s >= finish - SPACE) {
       p.s = finish;

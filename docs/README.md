@@ -7,9 +7,9 @@
 - [GD-001 新版跑酷 GDD](01-game-design/GD-001-GDD.md)
 - [GD-002 核心操作与手感规格](01-game-design/GD-002-Controls.md)
 - [LEVEL-001 世界观与第一章《失控购物车》](02-world-level/LEVEL-001.md) · 已确认上下层商场布局（LEVEL-DEC-006）
-- [LEVEL-002《失控购物车》100 秒固定路线与双人输入表](02-world-level/LEVEL-002.md) · 纸面推演，待 00 复核与真机验证
+- [LEVEL-002《失控购物车》100 秒固定路线与双人输入表](02-world-level/LEVEL-002.md) · [00 纸面复核通过](00-project/PROD-003.md)，待交叉检查与真机验证
 - [ART-001 双鼠同球美术方向草案](04-art/ART-001.md) · B、D 双候选，保留大球构图
-- [TECH-002 技术架构与联机同步方案](06-technical/TECH-002-V0.3.md) · TECH-003 修订版 1.1，R1 跨道折返与 R2 双分支通关条件待 00 复核
+- [TECH-002 技术架构与联机同步方案](06-technical/TECH-002-V0.3.md) · TECH-003 修订版 1.1，R1、R2 技术文本已对齐，待 07 登记用例和 00 关闭
 
 连续下蹲最多两段（DEC-021），联机参数尚未实测。
 

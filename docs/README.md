@@ -2,6 +2,7 @@
 
 ## V0.3 三跑道联机跑酷 · 设计评审中
 
+- [PROD-003 跨部门设计评审与开发准备度](00-project/PROD-003.md)
 - [GD-001 新版跑酷 GDD](01-game-design/GD-001-GDD.md)
 - [GD-002 核心操作与手感规格](01-game-design/GD-002-Controls.md)
 - [LEVEL-001 世界观与第一章《失控购物车》](02-world-level/LEVEL-001.md) · 已确认上下层商场布局（LEVEL-DEC-006）

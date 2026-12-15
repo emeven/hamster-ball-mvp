@@ -10,7 +10,7 @@
 - [DEC-022](00-project/decisions.md) · 已批准 LEVEL-002《失控购物车》纸面白盒设计，任务范围见 PROD-003
 - [DEC-024 压线通关](00-project/decisions.md) · 过线与最早失败事件完全同刻时通关优先
 - [DEC-025 双人重试](00-project/decisions.md) · 默认原路，换路后双方重新准备
-- [GD-001 新版跑酷 GDD](01-game-design/GD-001-GDD.md)
+- [GD-001 新版跑酷 GDD](01-game-design/GD-001-GDD.md) · GD-004 已同步固定分工、换角锁定、取消准备与重试换路规则
 - [GD-002 核心操作与手感规格](01-game-design/GD-002-Controls.md)
 - [GD-003 核心参数与双人操作负担复核](01-game-design/GD-003.md) · [DEC-023](00-project/decisions.md) · 51 排纸面复核通过，追赶初距及恢复上限优先试调 2.70 U，2.16 U 作对照，待双设备验证
 - [LEVEL-001 世界观与第一章《失控购物车》](02-world-level/LEVEL-001.md) · 已确认上下层商场布局（LEVEL-DEC-006）

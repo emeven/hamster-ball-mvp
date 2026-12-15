@@ -1,10 +1,26 @@
 # TECH-004｜Sprint 1 工程接管与 BUG-001 审查
 
-06 技术架构与研发部 · 2026-12-16 · 静态审查，P0 未关闭
+06 技术架构与研发部 · 2026-12-16 · TECH-005 跟踪更新
+
+**当前状态**　BUG-001、BUG-002 已有工程修复，Even 已反馈原问题修复。诊断系统已实现。以下数字来自 [main 记录基线 7d9240e](https://github.com/emeven/hamster-ball-mvp/tree/7d9240e02497f2a1fc304d8fa4ce6c919ea60aa6)，本次未重跑。跨设备、公网、长帧和碰撞反馈仍待 07 独立回归。现行校时、等待与日志操作见 [TECH-002 v1.3 第 2、8 节](TECH-002-V0.3.md)。
+
+| 证据 | 复现与修复 | 仍须保留的边界 |
+|---|---|---|
+| [BUG-001](../../tests/runner/BUG-001.md) | 链路方向切换后旧偏移将输入标到已封存区间。快照先越过 pending 或 late 先抵达均可回拉。缩短样本有效期、排除过时偏移并保留未决横移预测。最终六档每档 A 54 次无拒绝或意外回拉，240ms 加入者 A 的两个键盘检查点各保持 119 帧。 | 中间版 A30 仍迟到 10.26ms。并发负载 150ms 档曾有 2/54 次真实迟到。保留[初段](../../tests/runner/bug-001.jsonl)与[中后段](../../tests/runner/midgame.jsonl)证据。 |
+| [BUG-002](../../tests/runner/BUG-002.md) | 问题局 A 有 3/22 次 late，B 为 0/7。单加等待至 400ms 后 A14 仍迟到 209.56ms，需同时校正过时偏移。分批复测 50–600ms 九档 A 无拒绝与横向校正，600ms 双浏览器完整路线满耐久通过。 | [失败样本](../../tests/runner/bug-002.jsonl)保留并行时 250ms WS 迟到 1/54、300ms 浏览器迟到 1/8、600ms 无拒绝但位置超差 0.0142 U。原局缺开局完整探测，不能断言新档位一定改变原局结果。 |
+| [诊断专项](../../tests/runner/diagnostics/README.md) | 记录显示 Node 专项 11/11，浏览器覆盖标记、触摸视口、部分导出及本地保留。人为延迟 245ms 的 A14 样本三端完整，离线 2099 步一致。 | 115ms 首轮 A3 晚 4.347ms，复跑等待预算不同。150ms 浏览器曾间隔约 94ms、单帧超差 0.05 U，无横向校正，原因待查。50 MiB 填满压力与真机到屏未验。 |
+
+分批通过与并发失败分列。再报异常时先保留编号、原始时序、实际等待档位和负载条件，再做同条件对照。不得用新样本覆盖旧失败，亦不得把所有回中归为同一原因。
+
+---
+
+## 历史记录 · TECH-004 初审及原始修复提示词
+
+以下为 3169637 审查时的 P0 开放状态，保留当时证据与任务边界。当前进度以上方跟踪更新为准。
 
 **结论**　保留现有跑酷核心、固定路线及测试。先在空道捕获一次回拉的完整时间线，依据证据局部修复同步层。暂缓扩大关卡范围。尚未复现 Even 的故障，不能把任何一种候选机制写成实测根因。
 
-- 文档基线 [main e2bff74e](https://github.com/emeven/hamster-ball-mvp/tree/e2bff74ec9566ed8d7e20e3969182f3ffee14acc) · [PROD-004](../00-project/PROD-004.md) · [TECH-002 v1.2](TECH-002-V0.3.md) · [GD-002](../01-game-design/GD-002-Controls.md) · [QA-002](../07-testing/QA-002.md)
+- 文档基线 [main e2bff74e](https://github.com/emeven/hamster-ball-mvp/tree/e2bff74ec9566ed8d7e20e3969182f3ffee14acc) · [PROD-004](../00-project/PROD-004.md) · [TECH-002 v1.2](https://github.com/emeven/hamster-ball-mvp/blob/e2bff74ec9566ed8d7e20e3969182f3ffee14acc/docs/06-technical/TECH-002-V0.3.md) · [GD-002](../01-game-design/GD-002-Controls.md) · [QA-002](../07-testing/QA-002.md)
 - 工程基线 sprint-1/web-runner-ab · [31696373a4b0b0eeb8018cd0415eb5e38841eea2](https://github.com/emeven/hamster-ball-mvp/tree/31696373a4b0b0eeb8018cd0415eb5e38841eea2)。下列源码链接固定到此提交。审查与后续修复分开授权。
 
 ## 1　换道链路与证据

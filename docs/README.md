@@ -1,5 +1,14 @@
 # 鼠鼠大逃亡 · 双鼠同球
 
+## V0.3 三跑道联机跑酷 · 设计评审中
+
+- [TECH-002 技术架构与联机同步方案](06-technical/TECH-002-V0.3.md)
+- [TECH-002 部门交接单](06-technical/TECH-002-Handoff.md)
+
+连续下蹲上限待制作人确认，联机参数尚未实测。06 部门后续获授权的正式交付在 `docs/06-technical/` 更新源文档及本索引，通过文档 PR 交接，并附提交链接和验证状态。
+
+## V0.2 双鼠物理原型 · 历史资料
+
 [在线体验](https://hamster-ball-mvp.onrender.com/v2/) · [GDD 0.1](01-game-design/GDD.md) · [原版](https://hamster-ball-mvp.onrender.com/)
 
 | 目录 | 文档 |

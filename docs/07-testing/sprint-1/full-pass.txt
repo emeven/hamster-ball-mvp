@@ -1,0 +1,13 @@
+✔ T08a authoritative RTT profiles (slower endpoint, inclusive cutoffs) (3.131335ms)
+✔ T08d/T10b duplicate packet, stale round, role spoof, disconnect & resume (4660.913368ms)
+✔ T02/T08/T10 full with delayed joiner, victory and same-route retry (107572.786357ms)
+ℹ {"role":"A","rtt":12.591717000002973,"waitMs":200,"rejected":0,"hp":5}
+ℹ {"role":"B","rtt":254.06249900000694,"waitMs":200,"rejected":0,"hp":5}
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 113218.265213

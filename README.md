@@ -1,6 +1,8 @@
 # 双人共控仓鼠球 Web 联机游戏 · MVP 全栈工程
  
-> **新版《鼠鼠大逃亡》** · [在线试玩](https://hamster-ball-mvp.onrender.com/v2/) · [正式 GDD](docs/01-game-design/GDD.md) · [文档与运行指南](docs/README.md) · 下文为原版 MVP。
+> **V0.3 工程分支** · 安装依赖后运行 `pnpm runner`，访问 [本地联机入口](http://localhost:2568/v3/)。[两台设备试玩与验证记录](docs/07-testing/sprint-1/README.md)
+
+> **历史原型 V0.2** · [在线试玩](https://hamster-ball-mvp.onrender.com/v2/) · [正式 GDD](docs/01-game-design/GDD.md) · [文档与运行指南](docs/README.md) · 下文为原版 MVP。
 
 本工程采用 **TypeScript Monorepo（pnpm workspace）**，实现“迷你芝士镇可扩展地图 + 输入相同房号入房 + 双人实时共控仓鼠球”三大核心目标，并支持**单端口同源 HTTPS / WSS Docker 容器化部署**。
 

@@ -1,0 +1,33 @@
+*{box-sizing:border-box} [hidden]{display:none!important}
+:root{--ink:#183e45;--paper:#fff8df;--coral:#e94a27;--teal:#007a72;color:var(--ink);font:700 16px/1.4 system-ui,"PingFang SC","Microsoft Yahei",sans-serif}
+body{margin:0;background:#ffda95;overflow:hidden;user-select:none;-webkit-user-select:none}
+#game,#shade{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+#shade{background:linear-gradient(90deg,#50260866,transparent 62%);pointer-events:none}
+header,.status,.actions,.tools,#copy,form,.ticket{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{position:fixed;inset:max(18px,env(safe-area-inset-top)) 3% auto;pointer-events:none}
+.brand{letter-spacing:-1px;font:italic 1000 clamp(17px,2vw,25px)/1 Arial,sans-serif;color:white;text-shadow:0 2px 0 #163e48,1px -1px 0 #163e48,-1px -1px 0 #163e48;transform:rotate(-4deg)}
+.brand i{color:#ffce40}.brand b{font-size:18px;color:#ff7150;text-shadow:-6px -5px #ff7150,6px -5px #ff7150;margin-right:6px}
+button,input,select{min-width:0;font:inherit;color:inherit;border:0;border-radius:16px;padding:12px 16px;background:#ffebbb;cursor:pointer;pointer-events:auto}
+button{transition:transform .12s}button:hover:enabled{transform:translateY(-2px);filter:brightness(1.04)}button:active:enabled{transform:translateY(2px)}button:disabled{opacity:.6;cursor:default}
+.tools button,.status,.pursuit,#notice{background:#103441e8;color:white;font-size:13px;padding:9px 14px;border-radius:24px}
+#panel{position:absolute;left:6%;top:52%;transform:translateY(-50%);width:min(375px,88%);padding:28px;background:var(--paper);border:3px solid var(--ink);border-radius:32px;box-shadow:0 7px 0 var(--ink),0 16px 35px #43230b38;max-height:82dvh;overflow:auto}
+.flag{color:var(--teal);font-size:14px;letter-spacing:2px}
+h1,h2{margin:10px 0 4px;letter-spacing:-.055em;font-size:clamp(38px,4.2vw,54px);line-height:1.15;font-weight:1000}h1 span{color:var(--coral)}h2{font-size:32px}
+p{margin:6px 0 22px;color:#526668;font-size:15px}
+.primary{width:100%;background:var(--coral);color:white;border:2px solid var(--ink);box-shadow:0 4px var(--ink);font-size:19px;font-weight:900;margin-bottom:19px}
+.ticket{padding:0 14px;color:var(--teal);background:#e0f1d6;border-radius:16px;margin-bottom:12px}
+select{flex:1;padding:14px 0;background:transparent}
+input{flex:1;background:#fffdf5;border:2px solid #ddc897;cursor:text;letter-spacing:2px}
+form button,#download{background:var(--teal);color:white;min-width:26%}
+#copy{width:100%;margin:15px 0;color:#78521b}strong{letter-spacing:4px;font-size:24px}#seats{white-space:pre-line;line-height:2}#guide{font-size:14px;margin:8px 0 15px}
+.actions button{flex:1;font-size:14px;padding:10px 6px}
+#notice,.pursuit,#count{position:fixed;left:50%;transform:translateX(-50%);bottom:5%;white-space:nowrap;pointer-events:none}
+#hud{pointer-events:none}.playing .brand,.playing #shade{visibility:hidden}
+.track{position:fixed;inset:0 0 auto;height:7px;background:#173b44aa}#progress{height:100%;background:#ffcd28}
+.status{position:fixed;top:max(18px,env(safe-area-inset-top));left:3%;font-variant-numeric:tabular-nums}
+#role{color:#ffdb72}#life{color:#ff9c87;letter-spacing:1px}
+.pursuit{bottom:max(12px,env(safe-area-inset-bottom))}meter{vertical-align:middle;width:94px}
+#count{top:28%;bottom:auto;font-size:clamp(36px,7vw,86px);text-align:center;color:#fff7d7;text-shadow:0 5px 0 #183e45,-2px -2px 0 #183e45,2px -2px 0 #183e45}
+aside{position:fixed;top:72px;right:3%;background:#103441ee;border-radius:20px;color:white;padding:15px;max-height:75dvh;overflow:auto}pre{margin:0 0 10px;line-height:1.6}
+@media(max-width:720px){#panel{left:50%;top:auto;bottom:5%;transform:translateX(-50%);padding:20px}h1{font-size:39px}.status{gap:6px;padding:9px;font-size:12px}.tools{gap:4px}.tools button{font-size:11px;padding:9px}.playing #sound{display:none}}
+@media(max-height:580px){#panel{top:auto;bottom:3%;transform:none;left:3%;padding:16px;max-height:80dvh}h1,h2{font-size:28px}p,.ticket,#copy,#guide{margin:4px 0 8px}.primary,select,input,button{padding:8px}.primary{margin-bottom:10px}.flag{display:none}header,.status{top:10px}}

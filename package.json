@@ -14,6 +14,8 @@
     "test:soak": "pnpm --filter @hamster/server test:soak",
     "test:browser": "python3 tests/e2e-browser.py",
     "build": "pnpm --filter @hamster/shared build && pnpm --filter @hamster/server build && pnpm --filter @hamster/client build",
-    "typecheck": "pnpm --filter @hamster/shared typecheck && pnpm --filter @hamster/server typecheck && pnpm --filter @hamster/client typecheck"
+    "typecheck": "pnpm --filter @hamster/shared typecheck && pnpm --filter @hamster/server typecheck && pnpm --filter @hamster/client typecheck",
+    "runner": "node apps/server/src/start-runner.mjs",
+    "test:runner": "node --test tests/runner/*.test.mjs"
   }
 }

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>鼠鼠大逃亡 · Squeak Out</title>
+<link rel="stylesheet" href="./style.css">
+<script type="importmap">{"imports":{"@hamster/shared/src/runner/":"./shared/","three":"./three/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="game" aria-label="三跑道商场"></canvas>
+<div id="shade"></div>
+<header><div class="brand"><b>●</b> SQUEAK <i>OUT!</i></div>
+<div class="tools"><button id="sound" aria-label="切换声音">声音 开</button><button id="net" aria-label="网络指标">信号</button></div></header>
+<div id="panel">
+<section id="home">
+<div class="flag">双人联机　✦　第一章</div>
+<h1>鼠鼠<span>大逃亡</span></h1>
+<p>一颗球，两只鼠，零默契。</p>
+<label class="ticket"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h4l4 16h15l4-12H8M15 10l1 7m6-7-1 7"/><circle cx="12" cy="26" r="1.6"/><circle cx="24" cy="26" r="1.6"/></svg><select id="route" aria-label="选择路线"><option value="full">失控购物车 · 100 秒</option><option value="sample">分路与合流 · 12.5 秒</option><option value="drill">折返练习 · 20 秒</option></select></label>
+<button class="primary" id="create" disabled>创建双人房间　→</button>
+<form id="join"><input id="code" aria-label="房间号" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" required maxlength="6" placeholder="6 位房间号"><button id="enter" disabled>加入</button></form>
+</section>
+<section id="room" hidden>
+<div class="flag" id="chapter"></div><h2 id="title">等好友加入</h2>
+<button id="copy"><strong id="number"></strong><span id="share">复制邀请</span></button>
+<div id="seats"></div><p id="guide"></p>
+<button id="ready" class="primary">准备出发</button>
+<div class="actions"><button id="swap">⇄ 交换角色</button><button id="leave">退出房间</button></div>
+</section>
+</div>
+<div id="notice" role="status">正在打开商场…</div>
+<div id="hud" hidden>
+<div class="track"><div id="progress"></div></div>
+<div class="status"><b id="role"></b><span id="distance"></span><span id="life"></span></div>
+<div class="pursuit">购物车 <meter min="0" max="1" low=".33" high=".65" optimum="1" id="gap"></meter></div>
+<div id="count"></div></div>
+<aside hidden id="stats"><pre id="metrics"></pre><button id="download">导出本局记录 ↓</button></aside>
+<script type="module" src="./main.mjs"></script>
+</body></html>

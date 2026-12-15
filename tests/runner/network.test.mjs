@@ -1,0 +1,173 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { writeFile } from 'node:fs/promises';
+import net from 'node:net';
+import { once } from 'node:events';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { attachRunner, waitSteps } from '../../apps/server/src/runner/index.mjs';
+import { connect } from '../../apps/client/src/runner/net/index.mjs';
+import { getLayout, getScript } from '../../packages/shared/src/runner/levels/index.mjs';
+
+async function until(predicate, label, limit = 6000) {
+  const start = performance.now();
+  while (!predicate()) {
+    if (performance.now() - start > limit) assert.fail('timeout: '+label);
+    await sleep(5);
+  }
+}
+
+async function listen(server) {
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  return server.address().port;
+}
+
+// Delay the TCP stream, including WS control frames, so the authority measures
+// client latency itself. No client clock changes or private room mutations.
+async function fixture(t, lag = 0) {
+  const server = http.createServer();
+  const wss = attachRunner(server);
+  const port = await listen(server);
+  const url = 'ws://127.0.0.1:'+port+'/v3/ws';
+  const sockets = new Set();
+  const proxy = net.createServer(client=>{
+    const upstream = net.connect(port,'127.0.0.1');
+    for (const [a,b] of [[client,upstream],[upstream,client]]) {
+      sockets.add(a);
+      a.setNoDelay(true);
+      a.on('data',bytes=>setTimeout(()=>{ if (!b.destroyed) b.write(bytes); },lag));
+      a.on('error',()=>a.destroy());
+      a.on('close',()=>{ sockets.delete(a); b.destroy(); });
+    }
+  });
+  t.after(()=>{
+    for (const s of sockets) s.destroy();
+    for (const ws of wss.clients) ws.terminate();
+    proxy.close();
+    wss.close();
+    server.close();
+  });
+  return {url, slow:'ws://127.0.0.1:'+await listen(proxy)+'/v3/ws'};
+}
+
+test('T08a authoritative RTT profiles (slower endpoint, inclusive cutoffs)', () => {
+  for (const [rtt,n] of [[50,3],[60,3],[61,5],[120,5],[121,8],[150,8],[200,8],[201,12],[250,12],[300,12],[350,12]]) {
+    const fast = [10,11,12], slow = [rtt,rtt,rtt];
+    assert.equal(waitSteps(fast,slow),n);
+    assert.equal(waitSteps(slow,fast),n);
+    assert.equal(waitSteps(fast,[rtt]),8);
+  }
+});
+
+test('T08d/T10b duplicate packet, stale round, role spoof, disconnect & resume', async t=>{
+  const {url} = await fixture(t);
+  const code='234567', mode='drill', gap=2.16;
+  async function open(token) {
+    const ws = new WebSocket(url);
+    const messages = [];
+    const send = obj=>ws.send(JSON.stringify(obj));
+    ws.onmessage = e=>messages.push(JSON.parse(e.data));
+    await once(ws,'open');
+    send({type:'join',code,mode,gap,token});
+    await until(()=>messages.some(m=>m.type==='info'),'join');
+    return {ws,send,messages,info:()=>messages.findLast(m=>m.type==='info')};
+  }
+  const a = await open(), b = await open();
+  for (const user of [a,b]) user.send({type:'ready',round:0,layout:getLayout(mode,gap)});
+  await until(()=>a.info().phase==='running','start');
+  const {round, start} = a.info();
+  const edge = {type:'input',role:'A',round,seq:1,action:'left',at:performance.now()-start};
+  a.send(edge);
+  a.send(edge);
+  a.send({...edge,seq:2,round:0});
+  b.send({...edge,seq:3});
+  await until(()=>a.messages.some(m=>m.type==='snap' && m.state.x===-1.25),'left');
+  assert.equal(b.messages.filter(m=>m.type==='input').length,1);
+  for (const user of [a,b]) assert.ok(user.messages.some(m=>m.type==='ack' && m.status==='rejected'));
+  b.ws.close();
+  await until(()=>a.info().phase==='paused','pause');
+  await sleep(1000);
+  const resumed = await open(b.info().token);
+  await until(()=>resumed.messages.some(m=>m.type==='snap' && m.phase==='running'),'resume');
+  const snap = resumed.messages.findLast(m=>m.type==='snap');
+  assert.equal(snap.state.x,-1.25);
+  assert.equal(snap.state.maxGap,2.16);
+  assert.equal(snap.round,round);
+});
+
+// Optional 100 s remote route, e.g. RUNNER_FULL=B RUNNER_LOG=/tmp/ab.json
+// node --test tests/runner/network.test.mjs (LOG excludes resume credentials).
+const route = process.env.RUNNER_FULL;
+const mode = route ? 'full' : 'sample';
+test('T02/T08/T10 '+mode+' with delayed joiner, victory and same-route retry', async t=>{
+  const {url,slow} = await fixture(t,125);
+  const players = [];
+  let finished;
+  function player(endpoint) {
+    const p = {info:{},events:[]};
+    p.client = connect({url:endpoint,code:'123456',mode,gap:2.70,
+      onChange:i=>{p.info=i;},onEvent:e=>p.events.push(e)});
+    players.push(p);
+    return p;
+  }
+  const host=player(url);
+  const all = predicate=>players.every(p=>predicate(p.info));
+  try {
+    await until(()=>host.info.players===1,'host joins');
+    const joiner=player(slow);
+    await until(()=>all(i=>i.players===2),'both join');
+    assert.equal(joiner.info.role,'B');
+    if (!route) {
+      host.client.swap();
+      await until(()=>host.info.role==='B' && joiner.info.role==='A','swap');
+    }
+    for (const p of players) p.client.ready();
+    await until(()=>all(i=>i.phase==='running'),'first countdown');
+    assert.equal(joiner.client.send(route?'left':'down'),false);
+    const script = getScript(route || 'A',{mode});
+    let i = 0;
+    await until(()=>{
+      for (const p of players) {
+        const state = p.client.frame();
+        p.client.submitted();
+        while (script[i]?.role===p.info.role && state.t >= script[i].at) {
+          assert.ok(p.client.send(script[i++].action));
+        }
+      }
+      return all(j=>['lost','won'].includes(j.phase));
+    },'terminal snapshots',route ? 110000 : 18000);
+    await until(()=>players.every(p=>p.client.report().state.status!=='running'),'final state');
+    finished = players.map(p=>p.client.report());
+    for (const p of players) {
+      const {state,metrics} = p.client.report();
+      t.diagnostic(JSON.stringify({role:p.info.role,rtt:metrics.rtt,waitMs:metrics.waitMs,rejected:metrics.rejected,hp:state.hp}));
+      assert.equal(state.status,'won');
+      assert.equal(state.hp,5);
+      assert.equal(metrics.rejected,0);
+      assert.equal(metrics.waitMs,200);
+    }
+    assert.equal(i,script.length);
+    assert.deepEqual(host.client.report().state,joiner.client.report().state);
+    assert.deepEqual(host.events,joiner.events);
+    const original = host.client.report().layout;
+    const round = host.info.round;
+    host.client.ready();
+    await until(()=>joiner.info.otherReady,'one ready');
+    assert.equal(joiner.info.round,round);
+    joiner.client.ready();
+    await until(()=>all(i=>i.phase==='countdown' && i.round===round+1),'retry countdown');
+    await until(()=>all(i=>i.phase==='running'),'retry starts');
+    for (const p of players) {
+      assert.deepEqual(p.client.report().layout,original);
+      assert.equal(p.client.frame().hp,5);
+      assert.equal(p.client.frame().gap,2.70);
+    }
+  } finally {
+    const reports = finished ?? players.map(p=>p.client.report());
+    for (const p of players) p.client.close();
+    if (process.env.RUNNER_LOG) {
+      await writeFile(process.env.RUNNER_LOG, JSON.stringify({route:route || 'A',mode,reports}), {flag:'wx'});
+    }
+  }
+});

@@ -209,3 +209,36 @@ test('BUG-001 sealed, clock, order and duplicate edges cannot change the lane tw
     assert.equal(p.messages.findLast(m=>m.type==='snap').ack.A,1);
   }
 });
+
+test('BUG-001 fast transport pong but slow game messages use end-to-end RTT', async t=>{
+  const {url} = await fixture(t);
+  // A gateway can terminate WS ping/pong locally. Delay application traffic
+  // only, leaving native control frames untouched. The client clock is real.
+  const send = WebSocket.prototype.send;
+  t.mock.method(WebSocket.prototype,'send',function(data) {
+    setTimeout(()=>{ if (this.readyState===1) send.call(this,data); },220);
+  });
+  const players = [];
+  t.after(()=>{ for (const p of players) p.client.close(); });
+  for (const n of [1,2]) {
+    const p = {info:{}};
+    p.client = connect({url,code:'423567',mode:'drill',onChange:i=>p.info=i});
+    players.push(p);
+    await until(()=>p.info.players===n,'join');
+  }
+  for (const p of players) p.client.ready();
+  await until(()=>players.every(p=>p.info.phase==='running'),'start');
+  const a = players[0].client;
+  assert.ok(a.send('left'));
+  await sleep(180);
+  assert.equal(a.frame().x,-1.25);
+  await sleep(600);
+  const {inputs,metrics} = a.report();
+  t.diagnostic(JSON.stringify({rtt:metrics.rtt,waitMs:metrics.waitMs,status:inputs[0].status,reason:inputs[0].reason}));
+  assert.equal(metrics.waitMs,200);
+  assert.equal(inputs[0].status,'executed');
+  for (const p of players) {
+    assert.equal(p.client.report().state.x,-1.25);
+    assert.equal(p.client.report().events.filter(e=>e.type==='steer').length,1);
+  }
+});

@@ -210,19 +210,22 @@ export function attachRunner(httpServer) {
   wss.on('connection', ws => {
     let room, seat;
     let lastPong = clock(), sentAt = -1, count = 0, since = lastPong;
+    // Gateways can answer WS control frames themselves. Keep the heartbeat
+    // for liveness, but measure the simulation budget on the game path.
+    let probeAt = -1;
     function probe() {
       if (clock()-lastPong > 5000) return ws.terminate();
       if (ws.readyState !== WebSocket.OPEN || sentAt >= 0) return;
       sentAt = clock();
       ws.ping(String(sentAt));
+      if (seat?.ws === ws && (probeAt < 0 || sentAt-probeAt > 5000)) {
+        probeAt = sentAt;
+        send(ws,{type:'probe',at:probeAt});
+      }
     }
     ws.on('pong', data => {
       if (sentAt < 0 || data.toString() !== String(sentAt)) return;
       lastPong = clock();
-      if (seat?.ws === ws) {
-        seat.samples.push(lastPong - sentAt);
-        if (seat.samples.length > 30) seat.samples.shift();
-      }
       sentAt = -1;
     });
     const heartbeat = setInterval(probe,400);
@@ -262,6 +265,13 @@ export function attachRunner(httpServer) {
         return;
       }
       if (seat.ws !== ws) return;
+      if (m.type === 'probe') {
+        if (probeAt < 0 || m.at !== probeAt) return;
+        seat.samples.push(now-probeAt);
+        if (seat.samples.length > 30) seat.samples.shift();
+        probeAt = -1;
+        return;
+      }
       if (m.type === 'leave') {
         room.disconnect(seat,true);
         if (!room.seats.length) rooms.delete(room.code);

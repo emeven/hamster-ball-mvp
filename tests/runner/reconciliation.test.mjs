@@ -144,3 +144,56 @@ test('prediction crosses the middle without a stop and reverses symmetrically',t
     snapshot(time-50,edges())
   }
 })
+
+test('mid-round: new server time rules out the old low RTT offset before the next turn',t=>{
+  const {client,receive,sent,at}=fixture(t)
+  // Uplink 20 / downlink 80. The lowest RTT sample estimates -30 ms.
+  at(36500)
+  receive({type:'pong',at:36400,now:36420})
+  assert.equal(client.metrics().offset,-30)
+  // Delayed snapshots do not prove a shift. A fresher one arriving with
+  // only 20 ms downlink cannot have been sent after our estimated "now".
+  const snap={type:'snap',round:1,state:{...createState('drill'),t:36400,x:1.25,target:1,lastLane:1},
+    tick:2184,waitMs:1000/12,start:0,last:{A:1,B:0},ack:{A:1,B:0},eventId:0,pending:[]}
+  const probes=()=>sent.filter(m=>m.type==='ping')
+  at(36700)
+  receive({...snap,now:36500})
+  assert.equal(probes().length,1)
+  receive({...snap,now:36680})
+  receive({...snap,now:36680})
+  assert.equal(probes().length,2)
+  assert.equal(probes().at(-1).at,36700)
+  at(36810)
+  receive({type:'pong',at:36700,now:36788})
+  assert.equal(client.metrics().offset,33)
+  at(37100)
+  assert.ok(client.send('left'))
+  assert.equal(sent.at(-1).at,37133)
+})
+
+for (const [start,sign] of [[37000,1],[73000,-1]]) {
+  test('mid-round: slower exchange disproves a stale minimum RTT at '+start,t=>{
+    const {client,receive,at}=fixture(t)
+    at(start)
+    receive({type:'pong',at:start-100,now:start-50-30*sign})
+    at(start+350)
+    receive({type:'pong',at:start+240,now:start+295+33*sign})
+    assert.equal(client.metrics().offset,33*sign)
+  })
+}
+
+test('mid-round: mixed-path pong remains plausible but underestimates the uplink',t=>{
+  const {client,receive,at,sent}=fixture(t)
+  // In-flight exchange straddles the switch: 40 up + 120 down, offset -40.
+  at(72500)
+  receive({type:'pong',at:72340,now:72380})
+  assert.equal(client.metrics().offset,-40)
+  // New path: 192 up + 48 down. The old estimate is inside [-48,192],
+  // but would timestamp our next edge 232 ms behind receipt (budget 200).
+  at(72900)
+  receive({type:'pong',at:72660,now:72852})
+  assert.equal(client.metrics().offset,72)
+  at(73028)
+  client.send('left')
+  assert.equal(sent.at(-1).at,73100)
+})

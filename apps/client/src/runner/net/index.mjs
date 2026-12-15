@@ -4,6 +4,7 @@ import { getLayout } from '@hamster/shared/src/runner/levels/index.mjs'
 import { DT as tick, PATH, controls } from '@hamster/shared/src/runner/protocol/index.mjs'
 
 const now = () => performance.now()
+const clockTolerance = 1 // ms, allow for browser clock quantization
 const key = input => input.role + input.seq
 const p95 = values => values.sort((a,b) => a-b)[Math.ceil(values.length * .95)-1] ?? null
 
@@ -96,8 +97,17 @@ export function connect({
       // A historical minimum RTT can describe the opposite link asymmetry.
       // Keep the low-RTT estimator, but bound its lifetime by wall time.
       if (msg.at < lastSync || time-msg.at > 1500) return
-      samples = samples.filter(s => time-s.at <= 1500)
-      samples.push({at:msg.at,rtt:time-msg.at,delta:msg.now-(time+msg.at)/2})
+      // The server timestamp lies between local send and receive, mapped
+      // to server time. Even a slower exchange can rule out the old minimum
+      // RTT estimate when uplink and downlink delays trade places mid-round.
+      const lower = msg.now-time, upper = msg.now-msg.at
+      // A ping in flight during the switch can have an artificially low
+      // total RTT. Also expire it if either one-way transit improves by
+      // more than a simulation step. A delayed packet alone cannot do this.
+      samples = samples.filter(s => time-s.at <= 1500 &&
+        s.delta >= lower-clockTolerance && s.delta <= upper+clockTolerance &&
+        lower <= s.lower+tick && upper >= s.upper-tick)
+      samples.push({at:msg.at,rtt:time-msg.at,lower,upper,delta:(lower+upper)/2})
       offset = samples.reduce((best,s) => s.rtt <= best.rtt ? s : best).delta
       return
     }
@@ -125,6 +135,11 @@ export function connect({
     if (msg.round !== info.round) return
     if (msg.type === 'snap') {
       if (msg.tick < snapshotTick || msg.state.t < base.t) return
+      // A snapshot from the apparent future or a much faster downlink
+      // merits a fresh exchange. Never derive the offset from a snap alone.
+      const lower = msg.now-time
+      if (samples.length && (lower > offset+clockTolerance ||
+          samples.every(s => lower > s.lower+tick))) resample(time)
       start = msg.start
       waitMs = msg.waitMs
       base = msg.state

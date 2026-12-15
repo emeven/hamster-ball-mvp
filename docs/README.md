@@ -2,6 +2,9 @@
 
 ## V0.3 三跑道联机跑酷 · 设计评审中
 
+- [GD-001 新版跑酷 GDD](01-game-design/GD-001-GDD.md)
+- [GD-002 核心操作与手感规格](01-game-design/GD-002-Controls.md)
+- [GD-001 / GD-002 部门交接单](01-game-design/GD-001-002-Handoff.md)
 - [TECH-002 技术架构与联机同步方案](06-technical/TECH-002-V0.3.md)
 - [TECH-002 部门交接单](06-technical/TECH-002-Handoff.md)
 

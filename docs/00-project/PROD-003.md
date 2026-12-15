@@ -29,7 +29,7 @@
 |---|---|
 | 参数表起草时 · 01、02、06 | 统一单位。GD-002 行 [65](https://github.com/emeven/hamster-ball-mvp/blob/0e1b493f985b1c14a7c0721b1125e348b9d43ff3/docs/01-game-design/GD-002-Controls.md#L65) 用 H 表示跳高，TECH-002 行 [42](https://github.com/emeven/hamster-ball-mvp/blob/0e1b493f985b1c14a7c0721b1125e348b9d43ff3/docs/06-technical/TECH-002-V0.3.md#L42) 用 H 表示正常碰撞高度。建议分别命名为跳高、视觉球高、正常碰撞高度。首测站立碰撞高度为视觉球高的 0.85，下蹲为 0.34。列出道距、初速、跳高、快落速度、障碍厚度与净空的候选值或公式。06 注明 FOV 轴向和屏幕宽高比。 |
 | 动作协议冻结前 · 01、06 | GD-002 行 [67](https://github.com/emeven/hamster-ball-mvp/blob/0e1b493f985b1c14a7c0721b1125e348b9d43ff3/docs/01-game-design/GD-002-Controls.md#L67) 建议下按转快落时清除更早的跳跃请求。TECH-002 行 [41](https://github.com/emeven/hamster-ball-mvp/blob/0e1b493f985b1c14a7c0721b1125e348b9d43ff3/docs/06-technical/TECH-002-V0.3.md#L41) 未明确旧缓冲是否保留。建议按最新意图处理。验证先上后下落地接蹲、先下后上且落地前 120 ms 内按上则跳，同刻两个动作都有效时跳优先。 |
-| 胜负与重试开发前 · 00、01、06 | GD-001 行 [73](https://github.com/emeven/hamster-ball-mvp/blob/0e1b493f985b1c14a7c0721b1125e348b9d43ff3/docs/01-game-design/GD-001-GDD.md#L73) 的胜负边界已按 [DEC-024](decisions.md) 确认。过线与最早致命受击或追上完全同刻时通关，异时按先后判定。重试分歧待定，建议路线改变时双方重新就绪，权威端只发布同一份布局。封存结果前不播放结尾，避免先通关后判负。 |
+| 胜负与重试开发前 · 00、01、06 | GD-001 行 [73](https://github.com/emeven/hamster-ball-mvp/blob/0e1b493f985b1c14a7c0721b1125e348b9d43ff3/docs/01-game-design/GD-001-GDD.md#L73) 的胜负边界已按 [DEC-024](decisions.md) 确认。过线与最早致命受击或追上完全同刻时通关，异时按先后判定。按 [DEC-025](decisions.md)，默认原路。换路时权威端同步唯一候选路线，取消旧倒计时并清空双方准备，双方重新就绪后倒计时 3 秒。封存结果前不播放结尾，避免先通关后判负。 |
 | 追赶联调前 · 01、06 | 明确初始安全距离、购物车速度与安全恢复上限。按 GD-001 行 [63](https://github.com/emeven/hamster-ball-mvp/blob/0e1b493f985b1c14a7c0721b1125e348b9d43ff3/docs/01-game-design/GD-001-GDD.md#L63)–[67](https://github.com/emeven/hamster-ball-mvp/blob/0e1b493f985b1c14a7c0721b1125e348b9d43ff3/docs/01-game-design/GD-001-GDD.md#L67)，首测建议仅按相对速度累计距离变化，避免 TECH-002 行 [62](https://github.com/emeven/hamster-ball-mvp/blob/0e1b493f985b1c14a7c0721b1125e348b9d43ff3/docs/06-technical/TECH-002-V0.3.md#L62) 的“灾难惩罚”又额外扣距。T11 对照无伤、跨保护期的密集失误和分散失误，不把第三次受击硬编码成失败。 |
 | 验收前 · 07、06 | GD-002 的正常网络、150 ms 和抖动样例仅覆盖部分网络条件。补齐 TECH-002 行 [100](https://github.com/emeven/hamster-ball-mvp/blob/0e1b493f985b1c14a7c0721b1125e348b9d43ff3/docs/06-technical/TECH-002-V0.3.md#L100)–[106](https://github.com/emeven/hamster-ball-mvp/blob/0e1b493f985b1c14a7c0721b1125e348b9d43ff3/docs/06-technical/TECH-002-V0.3.md#L106) 的 50/120/150/200/250/300 ms、非对称链路、迟包及重连。≤120 ms 必须达标，200–300 ms 必须能完成实际配合。按设备、控制角色和入房顺序分别记录本地反馈、队友可见延迟、校正及误判。 |
 
@@ -92,7 +92,7 @@
 | R1 折返 | 连按延伸目标不停车，反向按最近经过的中心计算 | T01 从左向右以每道 150 ms 试调。0.6D 反向 90 ms 回左，1.0D 恰好停中，1.2D 反向 30 ms 回中。无反向 300 ms 到右。预测、权威与重放对照同一轨迹。 |
 | R2 分支 | 每个支持的入口都须有两支无伤后缀，状态等价才可共享后缀 | 十处分路验证左跳及中蹲到终点，另测仅一支可通、跨接缝强制第三蹲两种拒绝样例。35→36、40→终点单列。 |
 
-07 已登记正反例，00 已回读并关闭 R1、R2 设计跟踪项。文档关闭不代表用例已跑通。07 同时检查快落前旧跳跃失效、快落后新跳跃 119/120/121 ms 边界和 T11 高速连续受击。T11e 按 DEC-024 验证同刻通关。重试分歧仍待确认，暂不固化为验收预期。
+07 已登记正反例，00 已回读并关闭 R1、R2 设计跟踪项。文档关闭不代表用例已跑通。07 同时检查快落前旧跳跃失效、快落后新跳跃 119/120/121 ms 边界和 T11 高速连续受击。T11e 按 DEC-024 验证同刻通关。T10c 按 DEC-025 验证重试、换路和旧准备消息失效。
 
 ### 04｜首轮美术方向通过，保留双候选
 

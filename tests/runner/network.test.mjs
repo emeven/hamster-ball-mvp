@@ -171,3 +171,41 @@ test('T02/T08/T10 '+mode+' with delayed joiner, victory and same-route retry', a
     }
   }
 });
+
+test('BUG-001 sealed, clock, order and duplicate edges cannot change the lane twice', async t=>{
+  const {url} = await fixture(t);
+  const mode = 'drill', code = '285671';
+  async function join() {
+    const ws = new WebSocket(url);
+    const messages = [];
+    ws.onmessage = e=>messages.push(JSON.parse(e.data));
+    await once(ws,'open');
+    const send = data=>ws.send(JSON.stringify(data));
+    send({type:'join',code,mode});
+    await until(()=>messages.some(m=>m.type==='info'),'join');
+    return {send,messages};
+  }
+  const a = await join(), b = await join();
+  for (const p of [a,b]) p.send({type:'ready',round:0,layout:getLayout(mode,2.7)});
+  await until(()=>a.messages.some(m=>m.type==='snap' && m.tick>=10),'sealed steps');
+  const {round,start} = a.messages.findLast(m=>m.type==='info');
+  const edge = {type:'input',round,role:'A',seq:1,at:performance.now()-start,action:'left'};
+  a.send(edge);
+  a.send({...edge,seq:2,at:edge.at-1});
+  a.send({...edge,seq:3,at:edge.at+5000});
+  a.send({...edge,seq:4,at:1});
+  a.send({...edge,seq:0});
+  for (const seq of [1,2]) b.send({...edge,role:'B',seq,action:'up',at:edge.at+seq});
+  await until(()=>a.messages.some(m=>m.type==='snap' && m.state.x===-1.25),'arrived');
+  a.send(edge);
+  await until(()=>a.messages.filter(m=>m.status==='executed').length===2,'cached ACK');
+  const rejected = a.messages.filter(m=>m.status==='rejected');
+  assert.deepEqual(rejected.map(m=>m.reason),['order','clock','late','seq']);
+  assert.equal(rejected[2].lateMs,rejected[2].sealedOnArrival-1);
+  assert.ok(rejected.every(m=>m.effectiveAt===null));
+  assert.ok(b.messages.some(m=>m.status==='buffered' && m.seq===2));
+  for (const p of [a,b]) {
+    assert.equal(p.messages.filter(m=>m.event?.type==='steer').length,1);
+    assert.equal(p.messages.findLast(m=>m.type==='snap').ack.A,1);
+  }
+});

@@ -11,7 +11,12 @@ const p95 = values => values.sort((a,b) => a-b)[Math.ceil(values.length * .95)-1
 // tick. The fractional step belongs to this render, never the following one.
 function replay(base, target, pending) {
   const state = structuredClone(base)
-  const commands = Array.from(pending.values()).sort((a,b) => a.at-b.at || a.seq-b.seq)
+  // A snapshot may overtake an unacknowledged edge. Project it at the
+  // beginning of this suffix only, without changing the original timestamp
+  // or replaying any sealed physics. The authority can still reject it.
+  // Never shift a jump or extend its buffer.
+  const commands = Array.from(pending.values(), input =>
+    input.role === 'A' && input.at < base.t ? {...input,at:base.t} : input).sort((a,b) => a.at-b.at || a.seq-b.seq)
   let i = 0, steps = 0
   while (state.status === 'running' && target > state.t + 1e-7 && steps < 122) {
     const end = Math.min(state.t + tick, target)
@@ -33,11 +38,13 @@ export function connect({
   let base, seq, eventId, inputs, events, corrections, history, clock, previous, residual, lastDraw
   // Optional drill telemetry. Never include credentials or retain frame logs in a normal session.
   const pose = ({t,x,y,target,lastLane,vx,pose}) => ({t,x,y,target,lastLane,vx,pose})
-  let snapshotTick, cause, drawn
+  let snapshotTick, cause, sealed, lastSync, lastProbe, drawn
   let replaySteps, correction, syncing, longFrames, lastSubmitted
   const pending = new Map(), records = new Map()
   function reset() {
     base = createState(info.mode, info.gap)
+    sealed = {A:0,B:0}
+    drawn = null
     snapshotTick = 0
     cause = 'reset'
     seq = eventId = clock = correction = replaySteps = longFrames = 0
@@ -69,18 +76,32 @@ export function connect({
   function gameTime() {
     return clock = Math.max(clock, now()+offset-start, base.t)
   }
+  function ping() {
+    lastProbe = now()
+    write({type:'ping',at:lastProbe})
+  }
+  function resample(time) {
+    // A burst of rejects must not generate a burst of probes. Ignore replies
+    // still in flight from before this clock reset.
+    if (time-lastSync < 500) return
+    lastSync = time
+    samples = []
+    ping()
+  }
   function receive(msg) {
     const time = lastReceived = now()
     if (msg.type === 'error') return fail(msg.message)
     if (msg.type === 'pong') {
-      samples.push({rtt:time-msg.at, delta:msg.now-(time+msg.at)/2})
-      if (samples.length > 16) samples.shift()
-      // A stalled tab can inflate a reply by many seconds. Prefer a low RTT sample.
+      // A historical minimum RTT can describe the opposite link asymmetry.
+      // Keep the low-RTT estimator, but bound its lifetime by wall time.
+      if (msg.at < lastSync || time-msg.at > 1500) return
+      samples = samples.filter(s => time-s.at <= 1500)
+      samples.push({at:msg.at,rtt:time-msg.at,delta:msg.now-(time+msg.at)/2})
       offset = samples.reduce((best,s) => s.rtt <= best.rtt ? s : best).delta
       return
     }
-    if (!samples.length) offset = msg.now != null ? msg.now-time : offset
     if (msg.type === 'info') {
+      if (!samples.length) offset = msg.now-time
       const {type, token:seat, layout:serverLayout, start:epoch, waitMs:budget, now:_, ...next} = msg
       token = seat ?? token
       retries = 0
@@ -102,12 +123,13 @@ export function connect({
     }
     if (msg.round !== info.round) return
     if (msg.type === 'snap') {
-      if (msg.state.t < base.t) return
+      if (msg.tick < snapshotTick || msg.state.t < base.t) return
       start = msg.start
       waitMs = msg.waitMs
       base = msg.state
       snapshotTick = msg.tick
       cause ??= 'snapshot'
+      sealed = msg.ack
       eventId = Math.max(eventId,msg.eventId)
       seq = Math.max(seq,msg.last[info.role])
       syncing = false
@@ -120,12 +142,15 @@ export function connect({
           if (rec) Object.assign(rec,{sealedAt:time,sealedTick:msg.tick})
         }
       }
-      for (const input of msg.pending) pending.set(key(input),input)
+      for (const input of msg.pending) {
+        if (input.seq > sealed[input.role]) pending.set(key(input),input)
+      }
       if (terminalUpdate) {
         terminalUpdate = false
         onChange({...info})
       }
     } else if (msg.type === 'input') {
+      if (msg.seq <= sealed[msg.role] || records.get(key(msg))?.status === 'rejected') return
       cause = 'forward:' + key(msg)
       const id = key(msg)
       pending.set(id,msg)
@@ -139,8 +164,16 @@ export function connect({
     } else if (msg.type === 'ack') {
       const record = records.get(key(msg))
       if (!record) return
-      ;(record.acks ??= []).push({...msg,localTime:time})
+      record.acks ??= []
+      record.acks.push({...msg,localTime:time})
       record.receivedAt ??= time
+      if (record.ackAt != null || record.sealedAt != null && msg.status === 'rejected') return
+      if (msg.status === 'received') record.status = 'received'
+      if (msg.effectiveAt != null) {
+        record.effectiveAt = msg.effectiveAt
+        const input = pending.get(key(msg))
+        if (input) input.at = msg.effectiveAt
+      }
       if (msg.status !== 'received') {
         record.ackAt = time
         Object.assign(record,{status:msg.status,reason:msg.reason,lateMs:msg.lateMs})
@@ -148,10 +181,12 @@ export function connect({
       if (msg.status === 'rejected') {
         cause = 'reject:' + key(msg) + ':' + msg.reason
         pending.delete(key(msg))
-        if (msg.reason === 'clock') {
-          samples = []
-          clock = base.t
-          write({type:'ping',at:now()})
+        if (['clock','late','order'].includes(msg.reason)) {
+          if (msg.reason === 'clock') {
+            if (Number.isFinite(msg.receivedGameTime)) offset = start + msg.receivedGameTime - time
+            clock = base.t
+          }
+          resample(time)
         }
       }
     } else if (msg.type === 'event' && msg.eventId > eventId) {
@@ -164,7 +199,7 @@ export function connect({
     socket = new WebSocket(url)
     samples = []
     lastReceived = now()
-    const ping = () => write({type:'ping',at:now()})
+    lastSync = -Infinity
     socket.onopen = () => {
       write({type:'join',code,mode,gap,token})
       ping()
@@ -182,10 +217,9 @@ export function connect({
       onChange({...info})
       retry = setTimeout(open,Math.min(2000,250*retries))
     }
-    let pulse = 0
     timer = setInterval(() => {
       if (now()-lastReceived > 5000) socket.close()
-      else if (samples.length < 6 || ++pulse % 10 === 0) ping()
+      else if (samples.length < 3 || now()-lastProbe >= 350) ping()
     },100)
   }
   open()
@@ -194,7 +228,7 @@ export function connect({
     if (info.phase !== 'running' || syncing ||
       !controls[info.role]?.includes(action)) return false
     const input = {type:'input',role:info.role,action,seq:++seq,round:info.round,at:gameTime()}
-    const record = {...input,sentAt:now(),touchStartMs,offset,start,waitMs,snapshotTick}
+    const record = {...input,status:'sent',sentAt:now(),touchStartMs,offset,start,waitMs,snapshotTick}
     if (!write(input)) return false
     inputs.push(record)
     records.set(key(input),record)

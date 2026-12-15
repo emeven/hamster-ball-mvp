@@ -31,3 +31,10 @@ form button,#download{background:var(--teal);color:white;min-width:26%}
 aside{position:fixed;top:72px;right:3%;background:#103441ee;border-radius:20px;color:white;padding:15px;max-height:75dvh;overflow:auto}pre{margin:0 0 10px;line-height:1.6}
 @media(max-width:720px){#panel{left:50%;top:auto;bottom:5%;transform:translateX(-50%);padding:20px}h1{font-size:39px}.status{gap:6px;padding:9px;font-size:12px}.tools{gap:4px}.tools button{font-size:11px;padding:9px}.playing #sound{display:none}}
 @media(max-height:580px){#panel{top:auto;bottom:3%;transform:none;left:3%;padding:16px;max-height:80dvh}h1,h2{font-size:28px}p,.ticket,#copy,#guide{margin:4px 0 8px}.primary,select,input,button{padding:8px}.primary{margin-bottom:10px}.flag{display:none}header,.status{top:10px}}
+#diagToast{position:fixed;bottom:4%;left:50%;transform:translateX(-50%);max-width:94vw;width:max-content;padding:10px 16px;background:#103441ee;color:white;border-radius:16px;pointer-events:none;font-size:13px}
+#stats{max-width:94vw}
+#diagnostics{width:min(300px,80vw);font-size:12px;line-height:1.6}
+#diagnostics :is(button,input,select){color:var(--ink);padding:9px;margin:4px 4px 4px 0;border-radius:10px}
+#diagnostics input{width:95%;user-select:text}
+#incidents>div{border-top:1px solid #ffffff50;margin-top:8px;padding-top:8px}
+#diagnostics #mark{background:#ffcc67}

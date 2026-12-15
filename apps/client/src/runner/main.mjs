@@ -10,7 +10,7 @@ const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const gap = params.get('gap')==='2.16' ? 2.16 : 2.70;
 const idle = createState('full',gap);
-let graphics, client, info, last = 0, refresh = 0, dirty = true, view;
+let diagnostics, graphics, client, info, last = 0, refresh = 0, dirty = true, view;
 const guide = {
   A:'左右滑动或按 ← → 换道',
   B:'上滑 ↑ 跳跃，下滑 ↓ 蹲下或快落'
@@ -55,7 +55,7 @@ function join(code) {
   unlock();
   const options = {code,mode:$('route').value,gap};
   change({...options,phase:'connecting',players:0});
-  client = connect({...options,onChange:change,onEvent:sound});
+  client = connect({...options,diagnostics,onChange:change,onEvent:sound});
 }
 $('create').onclick = () => join(makeCode());
 $('join').onsubmit = e => {e.preventDefault();join($('code').value)};
@@ -82,8 +82,11 @@ function report() {
 $('download').onclick = () => {
   if (!client) return;
   const link = document.createElement('a');
-  link.download = ['squeak',info.code,info.round,info.role].join('-')+'.json';
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(report())],{type:'application/json'}));
+  const data = report();
+  delete data.info.code;
+  delete data.device;
+  link.download = ['squeak',info.round,info.role].join('-')+'.json';
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
   link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),5000);
 };
@@ -92,6 +95,7 @@ function render(now) {
   const state = client?.frame() || idle;
   if (dirty || !$('hud').hidden) {
     const menu = $('hud').hidden;
+    diagnostics?.render();
     view.render(menu ? idle : state, Math.min(.1,(now-last)/1000),
       menu ? $('panel').getBoundingClientRect() : null);
     client?.submitted();
@@ -140,7 +144,13 @@ try {
     graphics = 'Canvas';
     $('net').textContent = '轻量版';
   }
-  bind($('game'),(action,at)=>client?.send(action,at));
+  if (params.get('diag')!=='off') {
+    try {
+      const {setup} = await import('./diagnostics/index.mjs');
+      diagnostics = setup(view,graphics,params.get('diag')==='60'?60:30);
+    } catch { console.warn('诊断不可用'); }
+  }
+  bind($('game'),(...args)=>client?.send(...args),diagnostics);
   window.addEventListener('resize',()=>dirty=true);
   $('notice').hidden = true;
   $('create').disabled = $('enter').disabled = false;

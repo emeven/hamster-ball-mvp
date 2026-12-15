@@ -192,5 +192,10 @@ export function createView(canvas){
     map.dispose(); ghost.dispose();
     renderer.dispose();
   }
-  return {render,dispose};
+  function projection(){
+    const point=ball.position.clone().project(camera);
+    return {ballX:(point.x+1)*width/2,ballY:(1-point.y)*height/2,
+      camera:camera.position.toArray(),fov:camera.fov};
+  }
+  return {render,dispose,projection};
 }

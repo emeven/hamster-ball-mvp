@@ -33,6 +33,13 @@
 <div class="status"><b id="role"></b><span id="distance"></span><span id="life"></span></div>
 <div class="pursuit">购物车 <meter min="0" max="1" low=".33" high=".65" optimum="1" id="gap"></meter></div>
 <div id="count"></div></div>
-<aside hidden id="stats"><pre id="metrics"></pre><button id="download">导出本局记录 ↓</button></aside>
+<aside hidden id="stats"><pre id="metrics"></pre><button id="download">导出本局记录 ↓</button>
+<div hidden id="diagnostics">
+<button id="mark">记录问题 · F8</button><button id="exportAll" disabled>导出全部</button>
+<div>手动或自动标记后与队友及服务器共享前 30 秒和后 5 秒的操作、网络与画面参数。备注仅本地保存。加 ?diag=off 关闭。</div>
+<div>本机最多 20 条或 50 MB，先清理最旧记录。建议等到 3/3 再导出。</div>
+<div id="incidents"></div>
+</div></aside>
+<div id="diagToast" role="status" hidden></div>
 <script type="module" src="./main.mjs"></script>
 </body></html>

@@ -24,17 +24,22 @@ function replay(base, target, pending) {
 }
 
 export function connect({
-  code, mode = 'full', gap = 2.70, onChange = () => {}, onEvent = () => {},
+  trace = globalThis.squeakTrace, code, mode = 'full', gap = 2.70, onChange = () => {}, onEvent = () => {},
   url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + PATH
 }) {
   let info = {code, role:null, mode, gap, players:0, ready:false, otherReady:false, phase:'connecting', round:0}
   let terminalUpdate, layout, token, socket, stopped = false, retry, retries = 0, timer
   let start = 0, waitMs = 0, offset = 0, samples = [], lastReceived = 0
   let base, seq, eventId, inputs, events, corrections, history, clock, previous, residual, lastDraw
+  // Optional drill telemetry. Never include credentials or retain frame logs in a normal session.
+  const pose = ({t,x,y,target,lastLane,vx,pose}) => ({t,x,y,target,lastLane,vx,pose})
+  let snapshotTick, cause, drawn
   let replaySteps, correction, syncing, longFrames, lastSubmitted
   const pending = new Map(), records = new Map()
   function reset() {
     base = createState(info.mode, info.gap)
+    snapshotTick = 0
+    cause = 'reset'
     seq = eventId = clock = correction = replaySteps = longFrames = 0
     previous = residual = lastDraw = lastSubmitted = null
     syncing = false
@@ -101,6 +106,8 @@ export function connect({
       start = msg.start
       waitMs = msg.waitMs
       base = msg.state
+      snapshotTick = msg.tick
+      cause ??= 'snapshot'
       eventId = Math.max(eventId,msg.eventId)
       seq = Math.max(seq,msg.last[info.role])
       syncing = false
@@ -110,7 +117,7 @@ export function connect({
         if (input.seq <= msg.ack[input.role]) {
           pending.delete(id)
           const rec = records.get(id)
-          if (rec) rec.sealedAt = time
+          if (rec) Object.assign(rec,{sealedAt:time,sealedTick:msg.tick})
         }
       }
       for (const input of msg.pending) pending.set(key(input),input)
@@ -119,6 +126,7 @@ export function connect({
         onChange({...info})
       }
     } else if (msg.type === 'input') {
+      cause = 'forward:' + key(msg)
       const id = key(msg)
       pending.set(id,msg)
       if (!records.has(id)) {
@@ -131,12 +139,14 @@ export function connect({
     } else if (msg.type === 'ack') {
       const record = records.get(key(msg))
       if (!record) return
+      ;(record.acks ??= []).push({...msg,localTime:time})
       record.receivedAt ??= time
       if (msg.status !== 'received') {
         record.ackAt = time
         Object.assign(record,{status:msg.status,reason:msg.reason,lateMs:msg.lateMs})
       }
       if (msg.status === 'rejected') {
+        cause = 'reject:' + key(msg) + ':' + msg.reason
         pending.delete(key(msg))
         if (msg.reason === 'clock') {
           samples = []
@@ -184,7 +194,7 @@ export function connect({
     if (info.phase !== 'running' || syncing ||
       !controls[info.role]?.includes(action)) return false
     const input = {type:'input',role:info.role,action,seq:++seq,round:info.round,at:gameTime()}
-    const record = {...input,sentAt:now(),touchStartMs}
+    const record = {...input,sentAt:now(),touchStartMs,offset,start,waitMs,snapshotTick}
     if (!write(input)) return false
     inputs.push(record)
     records.set(key(input),record)
@@ -210,7 +220,7 @@ export function connect({
       const dx = previous.x-corrected.x, dy = previous.y-corrected.y
       correction = Math.max(Math.abs(dx)/1.25,Math.abs(dy)/.85)
       if (correction > .0001) {
-        corrections.push({at:target,correction})
+        corrections.push({at:target,correction,cause,snapshotTick,before:pose(previous),after:pose(corrected)})
         residual = correction > .25 || previous.hits !== corrected.hits ||
           (previous.y===0)!==(corrected.y===0) ? null :
           {dx,dy,at:target,duration:correction <= .05 ? 50 : 100}
@@ -220,15 +230,23 @@ export function connect({
     lastDraw = state.t
     const fade = residual && 1-(target-residual.at)/residual.duration
     // HUD and terminal states are committed only by the server.
-    return {...state,hp:base.hp,hits:base.hits,status:base.status,reason:base.reason,
+    const display = {...state,hp:base.hp,hits:base.hits,status:base.status,reason:base.reason,
       x:state.x+(fade > 0 ? residual.dx*fade : 0),
       y:state.y+(fade > 0 ? residual.dy*fade : 0)}
+    if (typeof trace === 'function') drawn = {round:info.round,role:info.role,time:now(),offset,start,waitMs,snapshotTick,
+      pending:[...pending.keys()],base:pose(base),predicted:pose(state),display:pose(display),cause}
+    cause = null
+    return display
   }
   function submitted() {
     const stamp = now()
     if (info.phase !== 'running' || lastDraw == null) return
     if (lastSubmitted && stamp-lastSubmitted > 50) longFrames++
     lastSubmitted = stamp
+    if (drawn) {
+      trace({...drawn,submittedAt:stamp})
+      drawn = null
+    }
     for (const rec of inputs) {
       if (rec.submittedAt == null && rec.at <= lastDraw && rec.status !== 'rejected') {
         rec.submittedAt = stamp

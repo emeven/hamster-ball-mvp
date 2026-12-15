@@ -134,7 +134,9 @@ class Room {
 
   receipt(seat, input, status, reason, lateMs) {
     const {round,seq,role} = input;
-    const ack = {type:'ack',round,seq,role,status,reason,lateMs};
+    const ack = {type:'ack',round,seq,role,status,reason,lateMs,
+      ...input.timing, effectiveAt:status === 'rejected' ? null : input.at,
+      tick:this.tick, sealedThrough:this.state.t, waitMs:this.waitMs};
     if (round === this.round && role === seat.role && Number.isSafeInteger(seq)) {
       seat.receipts.set(seq,ack);
       if (seat.receipts.size > 512) seat.receipts.delete(seat.receipts.keys().next().value);
@@ -143,7 +145,9 @@ class Room {
   }
 
   input(seat,{role,round,seq,at,action}) {
-    const input = {role,round,seq,at,action};
+    const now = clock()-this.start;
+    const input = {role,round,seq,at,action,
+      timing:{receivedGameTime:now, sealedOnArrival:this.state.t}};
     const reject = (reason,late) => this.receipt(seat,input,'rejected',reason,late);
     if (round !== this.round) return reject('round');
     if (role !== seat.role) return reject('role');
@@ -151,7 +155,6 @@ class Room {
     if (this.phase !== 'running') return reject('phase');
     if (!controls[role].includes(action)) return reject('action');
     if (!Number.isSafeInteger(seq) || seq <= this.last[role]) return reject('seq');
-    const now = clock()-this.start;
     if (!Number.isFinite(at) || at > now+DT) return reject('clock');
     if (at < this.state.t || (this.tick > 0 && at === this.state.t)) {
       return reject('late',this.state.t-at);

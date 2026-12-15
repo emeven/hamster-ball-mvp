@@ -24,7 +24,7 @@ with sync_playwright() as pw:
     proxy = None
     if 'RUNNER_URL' not in os.environ:
         proxy = subprocess.Popen(
-            ['node', Path(__file__).with_name('link.mjs'), port, '240', '0.2', '1'],
+            ['node', Path(__file__).with_name('link.mjs'), port, os.getenv('RTT', '240'), '0.2', '1'],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         endpoint = proxy.stdout.readline().strip()
         assert endpoint.startswith('ws://127.0.0.1:')

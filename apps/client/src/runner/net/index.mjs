@@ -41,7 +41,7 @@ export function connect({
   let base, seq, eventId, inputs, events, corrections, history, clock, previous, residual, lastDraw
   // Optional drill telemetry. Never include credentials or retain frame logs in a normal session.
   const pose = ({t,x,y,target,lastLane,vx,pose}) => ({t,x,y,target,lastLane,vx,pose})
-  let snapshotTick, cause, sealed, lastSync, lastProbe, drawn
+  let snapshotTick, cause, sealed, lastSync, lastProbe, drawn, priorProbe
   let replaySteps, correction, syncing, longFrames, lastSubmitted
   const pending = new Map(), records = new Map()
   function reset() {
@@ -85,11 +85,13 @@ export function connect({
     lastProbe = now()
     write({type:'ping',at:lastProbe})
   }
-  function resample(time) {
+  function resample(time, downlink = false) {
+    if (!downlink) priorProbe = null
     // A burst of rejects must not generate a burst of probes. Ignore replies
     // still in flight from before this clock reset.
     if (time-lastSync < 500) return
     lastSync = time
+    priorProbe = downlink && waitMs > 200 ? samples.at(-1) : null
     samples = []
     ping()
   }
@@ -114,6 +116,7 @@ export function connect({
       samples = samples.filter(s => time-s.at <= 1500 &&
         s.delta >= lower-clockTolerance && s.delta <= upper+clockTolerance &&
         lower <= s.lower+tick && upper >= s.upper-tick)
+      priorProbe = null
       samples.push({at:msg.at,rtt:time-msg.at,lower,upper,delta:(lower+upper)/2})
       offset = samples.reduce((best,s) => s.rtt <= best.rtt ? s : best).delta
       log?.clock(samples,offset,time)
@@ -148,7 +151,14 @@ export function connect({
       // merits a fresh exchange. Never derive the offset from a snap alone.
       const lower = msg.now-time
       if (samples.length && (lower > offset+clockTolerance ||
-          samples.every(s => lower > s.lower+tick))) resample(time)
+          samples.every(s => lower > s.lower+tick))) resample(time,true)
+      // A route change can drain queued snapshots before a fresh round trip
+      // completes. Only bridge a provably impossible offset. Reuse the last
+      // measured half RTT, bounded by that exchange's server-time upper
+      // bound. The first fresh pong replaces this estimate.
+      if (priorProbe && time-priorProbe.at <= 1500 && lower > offset+clockTolerance) {
+        offset = Math.max(offset,Math.min(priorProbe.upper,lower+priorProbe.rtt/2))
+      }
       start = msg.start
       waitMs = msg.waitMs
       base = msg.state
@@ -234,6 +244,7 @@ export function connect({
     socket = new WebSocket(url)
     samples = []
     lastReceived = now()
+    priorProbe = null
     lastSync = -Infinity
     socket.onopen = () => {
       write({type:'join',code,mode,gap,token,diagnostics:log?true:undefined})

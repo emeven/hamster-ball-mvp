@@ -242,3 +242,76 @@ test('BUG-001 fast transport pong but slow game messages use end-to-end RTT', as
     assert.equal(p.client.report().events.filter(e=>e.type==='steer').length,1);
   }
 });
+
+test('BUG-002 high latency needs repeated evidence from one seat and stays bounded', () => {
+  const fast = [20,22,24];
+  for (const [samples,steps] of [
+    [[50,55,600],12], [[600,600],8],
+    [[400,400,400],18], [[400,401,458],21], [[500,500,500],21],
+    [[600,600,600],24], [[900,950,1500],24],
+  ]) {
+    assert.equal(waitSteps(fast,samples),steps);
+    assert.equal(waitSteps(samples,fast),steps);
+  }
+  assert.equal(waitSteps([400,400,400],[]),18);
+  assert.equal(waitSteps([50,60,500],[60,70,500]),12);
+  assert.equal(waitSteps([400,400,400],[500,500,500]),21);
+});
+
+test('BUG-002 400 ms link plus three uplink bursts, resume and a truly sealed edge', async t=>{
+  const {url,slow} = await fixture(t,200);
+  const mode = 'drill', code = '534267';
+  async function join(endpoint,token) {
+    const ws = new WebSocket(endpoint), messages = [];
+    const send = m=>ws.send(JSON.stringify(m));
+    ws.onmessage = e=>{
+      const m = JSON.parse(e.data);
+      if (m.type==='probe') send(m);
+      else messages.push(m);
+    };
+    await once(ws,'open');
+    send({type:'join',mode,code,token});
+    const info = ()=>messages.findLast(m=>m.type==='info');
+    await until(info,'join');
+    return {ws,send,messages,info};
+  }
+  let a = await join(slow);
+  const b = await join(url);
+  for (const p of [a,b]) p.send({type:'ready',round:0,layout:getLayout(mode,2.70)});
+  await until(()=>a.info().phase==='running','countdown');
+  const {waitMs,round,token} = a.info();
+  assert.ok(waitMs>=300 && waitMs<=400);
+  async function tap(seq,action,extra) {
+    // Client and server share the test process's monotonic epoch. Hold the
+    // edge before the TCP proxy to recreate the three measured arrival ages.
+    const at = performance.now()-a.info().start;
+    await sleep(extra);
+    const edge = {type:'input',role:'A',round,seq,action,at};
+    a.send(edge);
+    a.send(edge);
+    const receipts = ()=>a.messages.filter(m=>m.type==='ack' && m.seq===seq);
+    await until(()=>receipts().some(m=>m.status!=='received'),'final ack');
+    const ack = receipts().at(-1);
+    assert.equal(ack.waitMs,waitMs);
+    assert.ok(ack.receivedGameTime-at>=198+extra);
+    return ack;
+  }
+  for (const [seq,action,delay,x] of [[1,'left',38,-1.25],[2,'right',55,0],[3,'right',91,1.25]]) {
+    if (seq===3) {
+      a.ws.close();
+      await until(()=>b.info().phase==='paused','pause');
+      a = await join(slow,token);
+      assert.equal(a.info().waitMs,waitMs);
+    }
+    const ack = await tap(seq,action,delay);
+    assert.equal(ack.status,'executed');
+    assert.ok(ack.effectiveAt>ack.sealedOnArrival);
+    await until(()=>a.messages.some(m=>m.type==='snap' && m.ack.A===seq && m.state.x===x),'settle');
+  }
+  const late = await tap(4,'left',300);
+  assert.equal(late.status,'rejected');
+  assert.equal(late.reason,'late');
+  assert.ok(late.lateMs>0);
+  assert.deepEqual(b.messages.filter(m=>m.type==='event' && m.event.type==='steer').map(m=>m.event.target),[-1,0,1]);
+  assert.equal(b.messages.findLast(m=>m.type==='snap').state.x,1.25);
+});

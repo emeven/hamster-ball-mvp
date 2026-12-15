@@ -47,5 +47,5 @@ export async function link(port,rtt,share,flip=false) {
 if (import.meta.url===pathToFileURL(process.argv[1]).href) {
   const proxy = await link(...process.argv.slice(2).map(Number))
   console.log(proxy.url)
-  process.stdin.resume().on('end',()=>proxy.close())
+  process.stdin.on('data',()=>proxy.flip()).on('end',()=>proxy.close())
 }

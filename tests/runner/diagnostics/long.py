@@ -27,7 +27,7 @@ with sync_playwright() as pw:
     wait_complete(a,2)
     a.wait_for_timeout(1500)
     print(a.locator('#incidents>div>div').all_text_contents())
-    sample=export(a,'#incidents>div:has-text("手动"):has-text("3/3") button','long.json')
+    sample=export(a,'#incidents>div:has-text("手动"):has-text("本机 3/3") button','long.json')
     for name in ['clientA','clientB','server']:
         part = sample[name]
         print(name,part['coverage'])

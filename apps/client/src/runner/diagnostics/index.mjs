@@ -5,11 +5,11 @@ const $ = id=>document.getElementById(id)
 const categories = ['其他','操作无响应','换道异常','跳跃异常','下蹲异常','碰撞异常','画面卡顿','网络延迟','双端不同步','镜头或视野异常']
 const label = n=>'#'+String(n).padStart(3,'0')
 const time = t=>String(Math.floor(t/60000)).padStart(2,'0')+':'+(t%60000/1000).toFixed(3).padStart(6,'0')
-function toast(message) {
+function toast(message,ms=2600) {
   $('diagToast').textContent=message
   $('diagToast').hidden=false
   clearTimeout(toast.timer)
-  toast.timer=setTimeout(()=>$('diagToast').hidden=true,2600)
+  toast.timer=setTimeout(()=>$('diagToast').hidden=true,ms)
 }
 function download({blob,name}) {
   const link = document.createElement('a')
@@ -29,6 +29,7 @@ function list(worker,items) {
     if (!row) {
       row=document.createElement('div')
       row.id=id
+      row.dataset.localNumber=number
       const heading = document.createElement('div')
       const select = document.createElement('select')
       select.setAttribute('aria-label','问题类型')
@@ -53,8 +54,25 @@ function list(worker,items) {
       }
       root.prepend(row)
     }
-    row.firstChild.textContent=[label(number),time(t),role,manual?'手动':'自动 '+clue,
-      sources.length+'/3',item.draft?'本端预存':'',sources.map(s=>s==='server'?'服':s.at(-1)).join('')].filter(Boolean).join(' · ')
+    const {reportId,uploaded}=item
+    const local='本机 '+label(number)
+    const title=reportId?'服务器 #'+reportId+' · 已收 '+uploaded+'/3':local
+    const uploading=manual && !reportId && !item.unconfirmed && Date.now()-item.created<20000
+    row.firstChild.textContent=[title,time(t),role,manual?'手动':'自动 '+clue,
+      manual && !reportId?(uploading?'等待上传确认':'未确认上传'):'',
+      '本机 '+sources.length+'/3',item.draft?'本端预存':'',sources.map(s=>s==='server'?'服':s.at(-1)).join('')].filter(Boolean).join(' · ')
+    if (reportId && !row.querySelector('.copyReport')) {
+      const copy=document.createElement('button')
+      copy.className='copyReport'
+      copy.textContent='复制编号'
+      copy.onclick=async ()=>{
+        try {
+          await navigator.clipboard.writeText(reportId)
+          toast('已复制编号 #'+reportId)
+        } catch { toast('服务器编号 #'+reportId,8000) }
+      }
+      row.append(copy)
+    }
   }
   $('exportAll').disabled=!items.length
 }
@@ -64,7 +82,9 @@ export function setup(view,graphics,hz) {
   worker.onerror=()=>toast('诊断存储不可用，游戏可继续')
   worker.onmessage=({data:m})=>{
     if (m.type==='marked') log.capture(m.mark)
-    if (m.type==='saved') toast('已记录问题 '+label(m.number)+' · '+time(m.t))
+    if (m.type==='saved') toast(m.manual?'已记录，正在上传 · '+time(m.t):'自动记录 · 本机 '+label(m.number))
+    if (m.type==='archived') toast((m.count===3?'已上传':'已收到部分记录')+' · 服务器 #'+m.code+' · '+m.count+'/3',8000)
+    if (m.type==='unconfirmed') toast('未收到服务器确认，已保留本机记录',5000)
     if (m.type==='list') list(worker,m.list)
     if (m.type==='failure') toast('部分诊断数据无法保存或共享')
     if (m.type==='download') download(m)
@@ -85,6 +105,6 @@ export function setup(view,graphics,hz) {
       for (const e of entries.getEntries()) log.add('LONG_TASK',{startTime:e.startTime,duration:e.duration})
     }).observe({type:'longtask'})
   }
-  toast('诊断开启 · 标记后与队友、服务器共享本局前 30 秒和后 5 秒的操作、网络和画面参数')
+  toast('诊断开启 · 与队友和服务器共享前 30 秒和后 5 秒的游戏记录，服务器保留最近 3 条手动上报')
   return log
 }

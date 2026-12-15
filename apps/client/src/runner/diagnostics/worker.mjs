@@ -105,6 +105,15 @@ function connect(c) {
       setTimeout(()=>pending.delete(id),limits.ttl)
       postMessage(m)
       enqueue(()=>update(id,x=>Object.assign(x.incident,m.mark)))
+    } else if (m.type==='archived' && pending.get(m.id)?.manual &&
+               /^[0-9]{8}$/.test(m.code) && [1,2,3].includes(m.count)) {
+      enqueue(async ()=>{
+        const item=await update(m.id,x=>{
+          x.incident.reportId=m.code
+          x.incident.uploaded=m.count
+        })
+        if (item) postMessage({type:'archived',code:m.code,count:m.count,id:m.id})
+      })
     } else if (m.type==='part' && pending.has(m.id) && sources.includes(m.source)) {
       const key = m.id+m.source
       if (!incoming.has(key)) {
@@ -136,7 +145,11 @@ async function handle(m) {
     case 'download': return download(id)
     case 'begin': {
       const x = await update(id,x=>Object.assign(x.incident,m.mark,pending.get(id)),true)
-      postMessage({type:'saved',number:x.number,t:m.mark.t})
+      postMessage({type:'saved',number:x.number,t:m.mark.t,manual:m.mark.manual,id})
+      if (m.mark.manual) setTimeout(()=>enqueue(async ()=>{
+        const item=await update(id,x=>{ if (!x.incident.reportId) x.incident.unconfirmed=true })
+        if (item?.incident.unconfirmed && !item.incident.reportId) postMessage({type:'unconfirmed',id})
+      }),20000)
       break
     }
     case 'capture': {

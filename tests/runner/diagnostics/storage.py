@@ -9,7 +9,7 @@ with sync_playwright() as pw:
     a.click('#net')
     a.wait_for_function("""()=>{
       const rows=document.querySelectorAll('#incidents>div')
-      return rows.length===20 && rows[0].textContent.includes('#023') && rows[19].textContent.includes('#004')
+      return rows.length===20 && rows[0].dataset.localNumber==='23' && rows[19].dataset.localNumber==='4'
     }""")
     a.reload()
     a.click('#net')

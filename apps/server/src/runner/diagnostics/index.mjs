@@ -1,3 +1,5 @@
+import {ticket} from './archive.mjs'
+import {storePart} from './reader.mjs'
 import {execFile} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {gzip} from 'node:zlib'
@@ -79,6 +81,7 @@ export class RoomLog {
     const data = upload.inbox.accept(m)
     if (data) {
       upload.inbox = null
+      this.archive(w,upload.source,data)
       for (const other of w.members.keys()) {
         if (peer!==other) other.out?.send(m.id,upload.source,data)
       }
@@ -106,15 +109,29 @@ export class RoomLog {
     if (!this.rec.mark(mark,{roomId:this.roomId,sessionId:this.sessionId,source:'server',
       buildVersion:BUILD,commit,logSchemaVersion:VERSION,protocolVersion:'v3',layoutDigest:r.layout.digest,
       seed:r.layout.seed,configuration:r.layout,round:r.round,waitMs:r.waitMs,start:r.start})) return
-    this.windows.set(m.id,{members})
+    this.windows.set(m.id,{members,info:ticket(mark,this.roomId)})
     setTimeout(()=>this.windows.delete(m.id),limits.ttl).unref()
     for (const p of members.keys()) send(p.ws,{type:'marked',mark})
     if (r.phase!=='running') this.rec.finish(m.id,r.phase)
   }
+  archive(w,source,bytes) {
+    if (!w?.info) return
+    const {code,mark}=w.info
+    const task=storePart(w.info,source,bytes)
+    if (!task) return
+    task.then(count=>{
+      if (count<=0 || count<=(w.saved??0)) return
+      w.saved=count
+      const receipt={type:'archived',id:mark.incidentId,code,count}
+      for (const p of w.members.keys()) send(p.ws,receipt)
+    }).catch(()=>{}) // No positive acknowledgement for failed or invalid parts.
+  }
   publish(capture) {
-    const id = capture.mark.incidentId
+    const w=this.windows.get(capture.mark.incidentId)
+    if (!w) return
     compress(capture,bytes=>{
-      for (const p of this.windows.get(id)?.members.keys() ?? []) p.out?.send(id,'server',bytes)
+      this.archive(w,'server',bytes)
+      for (const p of w.members.keys()) p.out?.send(capture.mark.incidentId,'server',bytes)
     }).catch(()=>{})
   }
   reset() {

@@ -59,7 +59,7 @@ def export(page, selector, name):
 
 def wait_complete(page,n):
     page.wait_for_function("""n=>[...document.querySelectorAll('#incidents>div')]
-       .filter(d=>d.firstChild.textContent.includes('3/3')).length>=n""",arg=n,timeout=16000)
+       .filter(d=>d.firstChild.textContent.includes('本机 3/3')).length>=n""",arg=n,timeout=16000)
 
 def run(pw):
     b = browser(pw)
@@ -129,7 +129,7 @@ def run(pw):
     for event,points in [('touchStart',[{'x':150,'y':450}]),('touchMove',[{'x':230,'y':450}]),('touchEnd',[])]:
         touch.send('Input.dispatchTouchEvent',{'type':event,'touchPoints':points})
     m.click('#net')
-    m.wait_for_function("document.querySelector('#incidents>div').innerText.includes('3/3')")
+    m.wait_for_function("document.querySelector('#incidents>div').innerText.includes('本机 3/3')")
     swap = export(m,'#incidents>div button','swap.json')
     assert swap['incident']['round']==2 and swap['clientA']['meta']['placement']=='joiner'
     assert any(r['kind']=='INPUT' and r['source']=='touch' for r in swap['clientA']['rows'])

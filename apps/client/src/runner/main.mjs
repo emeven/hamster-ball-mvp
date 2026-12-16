@@ -17,6 +17,17 @@ const guide = {
 };
 const seatName = {A:'换道',B:'跳蹲'};
 const fmt = n => Number.isFinite(n) ? Math.round(n)+' ms' : '—';
+const recovery = document.createElement('div');
+recovery.style.cssText = 'position:fixed;top:42%;width:100%;text-align:center;pointer-events:auto';
+for (const [label,action] of [['重新连接',()=>client.reconnect()],['退出房间',()=>$('leave').click()]]) {
+  const button = document.createElement('button');
+  button.textContent = label;
+  button.onclick = action;
+  recovery.append(button);
+}
+recovery.hidden = true;
+$('hud').append(recovery);
+$('count').setAttribute('role','status');
 function change(next) {
   info = next;
   dirty = true;
@@ -49,7 +60,10 @@ function change(next) {
   $('ready').disabled = ready || players<2 || !role;
   $('swap').disabled = players<2 || !role;
   $('copy').hidden = $('ready').hidden = $('swap').hidden = phase==='error';
-  $('count').textContent = phase==='paused'?'等待重连':'';
+  recovery.hidden = phase!=='paused' || !!next.plan;
+  $('count').style.fontSize = phase==='countdown'?'':'clamp(16px,4vw,28px)';
+  $('count').textContent = phase==='paused' ? '同步暂停 · '+(next.message?'正在重连':'等待队友') :
+    phase==='running' && next.weak ? '弱网 · 正在同步' : '';
 }
 function join(code) {
   unlock();
@@ -109,6 +123,10 @@ function render(now) {
     $('life').textContent = '♥'.repeat(state.hp)+'♡'.repeat(5-state.hp);
     $('gap').value = state.gap/state.maxGap;
     if (info.phase==='countdown') $('count').textContent = Math.ceil(state.countdownMs/1000)||'跑！';
+    if (info.phase==='paused' && info.plan) {
+      const seconds = Math.ceil(state.resumeMs/1000);
+      $('count').textContent = seconds>3?'同步暂停 · 准备恢复':seconds>0?'恢复倒计时 '+seconds:'等待同步恢复';
+    }
     if (info.phase==='running') wheels(state);
   }
   if (now>=refresh) {

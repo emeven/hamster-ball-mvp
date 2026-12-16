@@ -1,4 +1,5 @@
 // V0.3 isolated, single-process authoritative rooms. Only the server commits events.
+import { Network, Link } from './weak-network.mjs';
 import { RoomLog } from './diagnostics/index.mjs';
 import { guard } from '../../../../packages/shared/src/runner/diagnostics/index.mjs';
 import { randomUUID } from 'node:crypto';
@@ -33,7 +34,7 @@ function send(ws, message) {
   ws.send(JSON.stringify(message));
 }
 
-class Room {
+export class Room {
   constructor({code, mode, gap}) {
     this.code = code;
     this.mode = ['sample','drill','full'].includes(mode) ? mode : 'full';
@@ -47,6 +48,7 @@ class Room {
   }
 
   reset() {
+    this.net = new Network(this,send);
     this.state = createState(this.mode, this.gap);
     this.start = 0;
     this.waitMs = DT * 8;
@@ -68,7 +70,7 @@ class Room {
 
   snap() {
     const {round,start,phase,state,tick,eventId,waitMs,ack,last,pending,executedAt} = this;
-    return {type:'snap',round,start,phase,state,tick,eventId,waitMs,ack,last,pending,executedAt,now:clock()};
+    return {type:'snap',...this.net.fields(),round,start,phase,state,tick,eventId,waitMs,ack,last,pending,executedAt,now:clock()};
   }
 
   notify() {
@@ -76,7 +78,7 @@ class Room {
     const {code,mode,gap,round,phase,layout,start,waitMs} = this;
     const players = this.seats.filter(s => s.ws).length;
     for (const seat of this.seats) {
-      send(seat.ws, {type:'info',code,mode,gap,round,phase,layout,start,waitMs,players,
+      send(seat.ws, {type:'info',...this.net.fields(),voided:this.net.voided,code,mode,gap,round,phase,layout,start,waitMs,players,
         ready:seat.ready, otherReady:this.seats.some(s => s !== seat && s.ready),
         role:seat.role,token:seat.token,now:clock()});
     }
@@ -95,12 +97,13 @@ class Room {
     seat.ws = ws;
     old?.close(4001, 'replaced');
     seat.samples = [];
-    if (this.phase === 'paused' && this.seats.every(s => s.ws)) {
-      this.phase = 'running';
-      // A fresh socket has no probes yet. Never fast-forward the sealed
-      // timeline by cutting the negotiated budget on resume.
-      this.waitMs = Math.max(this.waitMs, waitSteps(...this.seats.map(s => s.samples)) * DT);
-      this.start = clock() - this.frozenAt;
+    if (this.phase === 'running') {
+      this.net.pause('reconnect',clock());
+      return seat;
+    }
+    if (this.phase === 'paused') {
+      seat.link = new Link();
+      this.net.cancel('reconnect',clock());
     }
     this.notify();
     return seat;
@@ -120,13 +123,17 @@ class Room {
     } else if (this.phase === 'countdown') {
       this.phase = 'waiting';
     } else if (this.phase === 'running') {
-      this.frozenAt = clock() - this.start;
-      this.phase = 'paused';
+      return this.net.pause('disconnect',clock());
+    } else if (this.phase === 'paused') {
+      this.net.cancel('disconnect',clock());
     }
     this.notify();
   }
 
   command(seat, m) {
+    if (m.type === 'baselineAck' || m.type === 'planAck') return this.net.confirm(seat,m,clock());
+    if (m.type === 'clockConflict' && this.phase === 'running' && m.round===this.round &&
+        m.generation===this.net.generation) return this.net.burst(seat,clock());
     if (m.type === 'input') return this.input(seat,m);
     if (m.type === 'sync') return send(seat.ws,this.snap());
     if (m.round !== this.round || !canPrepare(this.phase)) return;
@@ -151,11 +158,12 @@ class Room {
   }
 
   receipt(seat, input, status, reason, lateMs) {
-    const {round,seq,role} = input;
-    const ack = {type:'ack',round,seq,role,status,reason,lateMs,
+    const {round,seq,role,generation} = input;
+    const ack = {type:'ack',generation,round,seq,role,status,reason,lateMs,
       ...input.timing, effectiveAt:status === 'rejected' ? null : input.at,
       tick:this.tick, sealedThrough:this.state.t, waitMs:this.waitMs};
-    if (round === this.round && role === seat.role && Number.isSafeInteger(seq)) {
+    if (reason!=='phase' && generation === this.net.generation && round === this.round &&
+        role === seat.role && Number.isSafeInteger(seq)) {
       seat.receipts.set(seq,ack);
       if (seat.receipts.size > 512) seat.receipts.delete(seat.receipts.keys().next().value);
     }
@@ -163,23 +171,39 @@ class Room {
     send(seat.ws,ack);
   }
 
-  input(seat,{role,round,seq,at,action}) {
-    const now = clock()-this.start;
+  input(seat,{role,round,seq,at,action,generation=0}) {
+    const wall = clock();
+    const now = this.phase==='paused' ? this.frozenAt : wall-this.start;
     this.log.input(seat,role,seq,action,at);
-    const input = {role,round,seq,at,action,
+    const input = {role,round,seq,at,action,generation,
       timing:{receivedGameTime:now, sealedOnArrival:this.state.t}};
     const reject = (reason,late) => this.receipt(seat,input,'rejected',reason,late);
     if (round !== this.round) return reject('round');
     if (role !== seat.role) return reject('role');
+    if (generation !== this.net.generation) return reject('generation');
     if (seat.receipts.has(seq)) return send(seat.ws,seat.receipts.get(seq));
     if (this.phase !== 'running') return reject('phase');
     if (!controls[role].includes(action)) return reject('action');
     if (!Number.isSafeInteger(seq) || seq <= this.last[role]) return reject('seq');
-    if (!Number.isFinite(at) || at > now+DT) return reject('clock');
+    if (!Number.isFinite(at) || at < 0 || at > now+DT) {
+      this.net.burst(seat,wall);
+      return reject('clock');
+    }
+    if (generation && at<=this.frozenAt) return reject('generation');
     if (at < this.state.t || (this.tick > 0 && at === this.state.t)) {
-      return reject('late',this.state.t-at);
+      const late = this.state.t-at;
+      reject('late',late);
+      // Never let an out-of-order timestamp or an evicted duplicate trip protection.
+      if (at>=seat.lastAt && seq>(seat.link.seen ?? 0)) {
+        seat.link.seen = seq;
+        this.net.action(seat,wall,late);
+      }
+      return;
     }
     if (at < seat.lastAt) return reject('order');
+    if (seq<=(seat.link.seen ?? 0)) return reject('seq');
+    seat.link.seen = seq;
+    this.net.action(seat,wall);
     input.at = seat.lastAt = Math.min(now,at);
     this.last[role] = seq;
     this.pending.push(input);
@@ -191,11 +215,13 @@ class Room {
   advance(now) {
     if (this.phase === 'countdown' && now >= this.start) {
       this.waitMs = waitSteps(...this.seats.map(s => s.samples)) * DT;
+      this.net.start();
       this.phase = 'running';
       this.notify();
     }
+    if (this.phase==='paused' || this.phase==='running') this.net.advance(now);
     if (this.phase !== 'running') return;
-    const target = Math.floor((now-this.start-this.waitMs)/DT);
+    const target = Math.max(this.tick,Math.floor((now-this.start-this.waitMs)/DT));
     const previous = this.tick;
     while (this.tick < target) {
       const end = ++this.tick * DT;
@@ -212,7 +238,7 @@ class Room {
       }
       this.log.after(events);
       for (const event of events) {
-        this.broadcast({type:'event',round:this.round,eventId:++this.eventId,event});
+        this.broadcast({type:'event',generation:this.net.generation,round:this.round,eventId:++this.eventId,event});
       }
       if (this.state.status !== 'running') {
         this.phase = this.state.status;
@@ -233,13 +259,20 @@ export function attachRunner(httpServer) {
     let lastPong = clock(), sentAt = -1, count = 0, since = lastPong;
     // Gateways can answer WS control frames themselves. Keep the heartbeat
     // for liveness, but measure the simulation budget on the game path.
-    let probeAt = -1;
+    let probeAt = -1, sampleRound = -1;
     function probe() {
       if (clock()-lastPong > 5000) return ws.terminate();
       if (ws.readyState !== WebSocket.OPEN || sentAt >= 0) return;
       sentAt = clock();
       ws.ping(String(sentAt));
-      if (seat?.ws === ws && (probeAt < 0 || sentAt-probeAt > 5000)) {
+      if (seat?.ws !== ws || room.phase==='running' || room.phase==='paused') return;
+      if (sampleRound!==room.round) {
+        // Retain the v1.3 initial warm-up. A retry needs a new sample set.
+        if (room.round>1) seat.samples = [];
+        sampleRound = room.round;
+        probeAt = -1;
+      }
+      if (probeAt < 0 || sentAt-probeAt > 5000) {
         probeAt = sentAt;
         send(ws,{type:'probe',at:probeAt});
       }
@@ -297,7 +330,8 @@ export function attachRunner(httpServer) {
       }
       if (seat.ws !== ws) return;
       if (m.type === 'probe') {
-        if (probeAt < 0 || m.at !== probeAt) return;
+        if (room.phase==='running' || room.phase==='paused') return room.net.reply(seat,m,now);
+        if (sampleRound!==room.round || probeAt < 0 || m.at !== probeAt) return;
         seat.samples.push(now-probeAt);
         if (seat.samples.length > 30) seat.samples.shift();
         probeAt = -1;

@@ -405,8 +405,11 @@ for (const release of ['leave','close','countdown','empty']) test('lobby seat re
   assert.equal(a.info().phase,'waiting');
   if(release==='empty'){
     await close(a);
-    await rejected(undefined,/不存在|已失效/);
-    const fresh=await open('create');
+    await rejected(a.info().token,/过期/);
+    const fresh=await open('join');
+    assert.equal(fresh.info().code,code);
+    assert.equal(fresh.info().role,'A');
+    assert.notEqual(fresh.info().token,a.info().token);
     assert.equal(fresh.info().players,1);
     return;
   }
@@ -440,4 +443,46 @@ test('frozen run reserves the offline seat until explicit exit', async t=>{
   a.send({type:'leave'});
   await once(a.ws,'close');
   assert.equal((await openPeer(url,{code,intent:'create'})).info().players,1);
+});
+
+async function requestRoom(url, code, extra={}) {
+  const ws=new WebSocket(url);
+  await once(ws,'open');
+  const first=once(ws,'message');
+  ws.send(JSON.stringify({type:'join',intent:'join',code,...extra}));
+  return {ws,result:JSON.parse((await first)[0].data)};
+}
+
+test('same code: first two arrivals share one room, simultaneous third rejected',async t=>{
+  const {url}=await fixture(t);
+  const code='000001';
+  const attempts=await Promise.all(Array.from({length:3},()=>requestRoom(url,code)));
+  const admitted=attempts.map(p=>p.result).filter(m=>m.type==='info').sort((a,b)=>a.players-b.players);
+  assert.deepEqual(admitted.map(m=>[m.code,m.players,m.role,m.round,m.phase]),
+    [[code,1,'A',0,'waiting'],[code,2,'B',0,'waiting']]);
+  assert.notEqual(admitted[0].token,admitted[1].token);
+  assert.match(attempts.find(p=>p.result.type==='error').result.message,/已满/);
+  assert.match((await requestRoom(url,code,{intent:'create'})).result.message,/已占用/);
+  assert.match((await requestRoom(url,'01234')).result.message,/六位/);
+  assert.equal((await requestRoom(url,'000002')).result.players,1);
+});
+
+test('same code: empty paused run replaced on fresh join, old tokens cannot take seats',async t=>{
+  const {url}=await fixture(t);
+  const code='010203';
+  const a=await openPeer(url,{code,intent:'create'}), b=await openPeer(url,{code,intent:'join'});
+  await until(()=>a.info().players===2,'pair');
+  for(const p of [a,b])p.send({type:'ready',requestId:1,revision:p.info().revision,round:0,layout:p.info().layout});
+  await until(()=>b.info().phase==='running','start');
+  const old=[a.info().token,b.info().token];
+  a.ws.close();
+  await until(()=>b.info().phase==='paused','freeze');
+  const closed=once(b.ws,'close');
+  b.ws.close();
+  await closed;
+  assert.match((await requestRoom(url,code,{intent:'create'})).result.message,/已占用/);
+  const {result}=await requestRoom(url,code);
+  assert.deepEqual([result.phase,result.players,result.round,result.role,result.ready],['waiting',1,0,'A',false]);
+  for(const token of old)assert.match((await requestRoom(url,code,{token})).result.message,/过期/);
+  assert.equal((await requestRoom(url,code)).result.role,'B');
 });

@@ -156,7 +156,7 @@ $('leave').onclick = async () => {
 };
 $('copy').onclick = async () => {
   const url = new URL(location.pathname,location.origin);
-  url.searchParams.set('room',info.code);
+  url.searchParams.set('roomId',info.code);
   try {
     await navigator.clipboard.writeText(url.href);
     $('share').textContent = '已复制 ✓';
@@ -253,7 +253,8 @@ try {
   $('notice').hidden = true;
   $('create').disabled = false;
   if (Object.hasOwn(routes,params.get('mode'))) $('route').value = params.get('mode');
-  if (validCode(params.get('room'))) join(params.get('room'));
+  const invitedCode = params.get('roomId') ?? params.get('room');
+  if (validCode(invitedCode)) join(invitedCode);
   requestAnimationFrame(render);
 } catch (e) {
   $('notice').textContent = '请开启 WebGL 2 并刷新浏览器';

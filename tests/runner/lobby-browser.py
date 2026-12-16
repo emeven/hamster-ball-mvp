@@ -10,11 +10,11 @@ with sync_playwright() as pw:
     b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_BIN','/usr/bin/chromium'),
         args=['--disable-gpu','--disable-gpu-compositing','--disable-background-timer-throttling'])
     errors=[]
-    def visit(w,h,room=''):
+    def visit(w,h,room='',key='roomId'):
         p=b.new_page(viewport={'width':w,'height':h},has_touch=w<500)
         p.on('pageerror',lambda e:errors.append(str(e)))
         p.set_default_timeout(12000)
-        p.goto(url+('&room='+room if room else ''))
+        p.goto(url+('&'+key+'='+room if room else ''))
         return p
 
     a=visit(1440,810)
@@ -52,9 +52,43 @@ with sync_playwright() as pw:
     assert guest.inner_text('#number')==code
     guest.click('#leave')
     guest.wait_for_selector('#create:enabled')
-    empty=visit(390,844,code)
-    empty.wait_for_selector('#joinError:visible')
-    assert '不存在' in empty.inner_text('#joinError')
+    # The original code is free now. Joining by hand starts a fresh room.
+    a.wait_for_selector('#create:enabled')
+    a.click('#openJoin')
+    a.fill('#code',code)
+    a.click('#enter')
+    a.wait_for_selector('#number:visible')
+    assert a.inner_text('#number')==code
+    a.context.grant_permissions(['clipboard-read','clipboard-write'])
+    a.click('#copy')
+    a.wait_for_function("document.querySelector('#share').textContent.includes('已复制')")
+    link=a.evaluate('navigator.clipboard.readText()')
+    assert link==url.split('?')[0]+'?roomId='+code
+    a.screenshot(path=out/'by-code.png')
+    # A second manual entry reaches the first player. No extra lobby is created.
+    other.click('#openJoin')
+    other.fill('#code',code)
+    other.click('#enter')
+    for page in [a,other]: page.wait_for_selector('#swap:enabled')
+    third=visit(390,844,code)
+    third.wait_for_selector('#joinError:visible')
+    assert '已满' in third.inner_text('#joinError')
+    third.screenshot(path=out/'full.png')
+    for page in [other,a]:
+        page.click('#leave')
+        page.wait_for_selector('#create:enabled')
+    # Both link formats reopen the same code after everyone leaves.
+    fresh=visit(390,844,code)
+    fresh.wait_for_selector('#number:visible')
+    assert fresh.inner_text('#number')==code
+    fresh.screenshot(path=out/'by-link.png')
+    legacy=visit(1440,810,code,'room')
+    for page in [fresh,legacy]: page.wait_for_selector('#swap:enabled')
+    fresh.click('#ready')
+    legacy.click('#ready')
+    for page in [fresh,legacy]:
+        page.wait_for_function("document.body.dataset.screen==='running'")
+    print('PASS manual creation, copy, second manual, full lobby, roomId + room, start')
     b.close()
     assert not errors,errors
     print('PASS digits, page close, replacement, guest exit, host exit and empty lobby')

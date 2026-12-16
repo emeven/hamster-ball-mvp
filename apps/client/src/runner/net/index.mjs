@@ -1,6 +1,6 @@
 import { baselineId, tuning } from '@hamster/shared/src/runner/weak-network.mjs'
 import { createState, step } from '@hamster/shared/src/runner/sim/index.mjs'
-import { getLayout } from '@hamster/shared/src/runner/levels/index.mjs'
+import { getLayout, getRows, distanceAt, speedAt } from '@hamster/shared/src/runner/levels/index.mjs'
 
 import { DT as tick, PATH, controls } from '@hamster/shared/src/runner/protocol/index.mjs'
 
@@ -32,6 +32,31 @@ function replay(base, target, pending, log) {
   return { state, steps }
 }
 
+// Only the presentation clock may trail play. A needs a little downlink
+// headroom at vertical gates, but must still steer against the live clock.
+// Build it gradually once the lane is settled, never while approaching a
+// lane choice. Drain it as the peer action plays. No hold or backwards scroll.
+function gateDelay(last, state, waitMs, dt) {
+  const row = getRows(state.mode).find(r => r.end+.375 >= last.display.s)
+  const kind = row?.lanes[state.target+1]
+  const needed = kind==='bar' ? 'crouch' : kind==='low' ? 'jump' : null
+  const waiting = needed && state.pose!==needed && last.display.pose!==needed
+  const near = waiting && !state.vx && row.start-last.display.s < state.speed*1.25
+  // A ~600 ms crossing with a 190 ms jump lead needs over 410 ms.
+  // Allow one jitter reserve for presentation only (500 ms hard limit).
+  const goal = near && waitMs>200 ? Math.min(500,waitMs+tuning.reserve) : 0
+  return Math.max(last.delay-dt*.4, Math.min(goal,last.delay+dt*.32))
+}
+
+// Never interpolate into a wall or another lane's obstacle. On a late
+// notification near a gate, reaching the safe lane takes precedence.
+function obstructed(state,x) {
+  const row = getRows(state.mode)[state.cursor]
+  return row && row.start<=state.s+.375 && row.end>=state.s-.375 &&
+    row.lanes.some((kind,j)=>kind && Math.abs(x-(j-1)*1.25)<=1 &&
+      Math.abs(state.x-(j-1)*1.25)>1)
+}
+
 export function connect({
   diagnostics:log, trace = globalThis.squeakTrace, code, intent, mode = 'full', gap = 2.70, onChange = () => {}, onEvent = () => {},
   url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + PATH
@@ -49,6 +74,7 @@ export function connect({
     timeline.push({kind,local:now(),offset,start,waitMs,generation,tick:snapshotTick,...detail})
     if (timeline.length>1024) timeline.shift()
   }
+  let shown, peerTurn
   let snapshotTick, cause, sealed, lastSync, lastProbe, drawn, priorProbe
   let replaySteps, correction, syncing, longFrames, lastSubmitted
   const pending = new Map(), records = new Map()
@@ -61,7 +87,7 @@ export function connect({
     snapshotTick = 0
     cause = 'reset'
     seq = eventId = clock = correction = replaySteps = longFrames = 0
-    previous = residual = lastDraw = lastSubmitted = null
+    shown = peerTurn = previous = residual = lastDraw = lastSubmitted = null
     syncing = false
     inputs = []; events = []; history = []; corrections = []
     pending.clear(); records.clear()
@@ -152,6 +178,7 @@ export function connect({
     const record = records.get(id)
     if (info.phase!=='running' || msg.seq<=sealed[msg.role] || record?.status==='rejected') return
     if (msg.role!==info.role && record) return
+    if (info.role==='B' && msg.role==='A' && !pending.has(id)) peerTurn = {}
     cause = 'forward:' + id
     pending.set(id,msg)
     log?.pending(msg,'forward',pending.size,snapshotTick)
@@ -236,7 +263,7 @@ export function connect({
       recordNetwork('phase',{phase:info.phase,plan:info.plan,reason:info.pauseReason,weak:info.weak})
       if (info.phase === 'paused' || info.phase === 'waiting') {
         pending.clear()
-        residual = previous = lastDraw = lastSubmitted = null
+        shown = peerTurn = residual = previous = lastDraw = lastSubmitted = null
         drawn = null
         history = []
         syncing = false
@@ -297,7 +324,10 @@ export function connect({
       }
       for (const input of msg.pending) {
         if (input.seq > sealed[input.role]) {
-          if (!pending.has(key(input))) log?.pending(input,'snapshot',pending.size+1,snapshotTick)
+          if (!pending.has(key(input))) {
+            if (info.role==='B' && input.role==='A') peerTurn = {}
+            log?.pending(input,'snapshot',pending.size+1,snapshotTick)
+          }
           pending.set(key(input),input)
         }
       }
@@ -401,7 +431,7 @@ export function connect({
         onChange({...info})
         return
       }
-      residual = previous = lastDraw = lastSubmitted = null
+      shown = peerTurn = residual = previous = lastDraw = lastSubmitted = null
       pending.clear()
       clock = base.t
       info = {...info,plan:null,phase:token?'paused':'connecting',message:'正在恢复连接…'}
@@ -448,6 +478,61 @@ export function connect({
     return true
   }
 
+  function present(state, target, fade) {
+    const time = now()
+    const dt = shown ? time-shown.time : 0
+    const confirmed = shown && base.hits>shown.display.hits
+    const continuous = shown && !confirmed && dt>=0 && dt<150
+    let delay = continuous && info.role==='A' && (shown.delay || waitMs>200) ?
+      Math.max(0,Math.min(target-base.t,gateDelay(shown,state,waitMs,dt),target-shown.display.sampleT)) : 0
+    // Sample road and vertical pose at the SAME instant, using real inputs
+    // only. This second sample never advances the simulation or emits events.
+    let sample = delay>0 ? replay(base,target-delay,pending).state : state
+    if (delay>0 && obstructed(sample,state.x)) {
+      sample = state
+      delay = 0
+    }
+    const display = {...sample,hp:base.hp,hits:base.hits,status:base.status,reason:base.reason,
+      x:state.x+(fade>0 ? residual.dx*fade : 0),vx:state.vx,target:state.target,lastLane:state.lastLane,
+      y:sample.y+(!delay && fade>0 ? residual.dy*fade : 0),
+      t:state.t,sampleT:sample.t,
+      hitAt:confirmed ? state.t : shown?.display.hitAt ?? base.hitAt,
+      invulnerableUntil:base.invulnerableUntil}
+    // Keep frame timestamps on the live input clock (including diagnostics
+    // for local turns). Give vertical animation clips their sampled age.
+    if (delay>0) {
+      for (const key of ['jumpAt','dropAt','landAt','crouchAt']) {
+        if (sample[key]>=0) display[key] += state.t-sample.t
+      }
+    }
+    // Do not flash, squash, or slow the road on an unsealed collision.
+    // Restore only its visual travel, leaving the full replay untouched.
+    if (sample.hits>base.hits) {
+      const before = replay(base,sample.hitAt,pending).state
+      display.s = before.s+distanceAt(sample.t)-distanceAt(before.t)
+      display.speed = speedAt(sample.t)
+      display.gap = before.gap
+    }
+    // A forwarded steering edge is ordinary peer motion, not an error in
+    // B's controls. Follow the live destination at lane speed, with no
+    // queue: a reversal replaces it immediately. A bare correction snaps.
+    if (peerTurn && continuous && (peerTurn.target==null || peerTurn.target===state.target)) {
+      peerTurn.target = state.target
+      const dx = state.x-shown.display.x
+      const move = dt*1.25/150
+      const x = shown.display.x+Math.sign(dx)*move
+      if (Math.abs(dx)>move && !obstructed(state,x)) {
+        display.x = x
+        display.vx = Math.sign(dx)*1.25*1000/150
+      } else {
+        display.x = state.x
+        peerTurn = null
+      }
+    } else peerTurn = null
+    shown = {time,delay,display}
+    return display
+  }
+
   function frame() {
     if (info.phase==='paused' && info.plan) return {...base,resumeMs:info.plan.resumeAt-now()-offset}
     if (info.phase === 'countdown') return {...base,countdownMs:Math.max(0,start-now()-offset)}
@@ -458,11 +543,10 @@ export function connect({
         log?.error('sync-timeout')
         syncing = write({type:'sync'})
       }
-      return previous ?? base
+      return shown?.display ?? base
     }
     const began = log && now()
     const {state,steps} = replay(base,target,pending,log)
-    const replayMs = log && now()-began
     replaySteps = steps
     // Compare at the same game time. Only smooth small visual reconciliation,
     // never write it to physics or delay a new local turn.
@@ -474,20 +558,18 @@ export function connect({
         corrections.push({at:target,correction,cause,snapshotTick,before:pose(previous),after:pose(corrected)})
         residual = correction > .25 || previous.hits !== corrected.hits ||
           (previous.y===0)!==(corrected.y===0) ? null :
-          {dx,dy,at:target,duration:correction <= .05 ? 50 : 100}
+          {dx:peerTurn ? 0 : dx,dy,at:target,duration:correction <= .05 ? 50 : 100}
         log?.correct(corrections.at(-1),residual)
       }
     }
     previous = state
     lastDraw = state.t
     const fade = residual && 1-(target-residual.at)/residual.duration
-    // HUD and terminal states are committed only by the server.
-    const display = {...state,hp:base.hp,hits:base.hits,status:base.status,reason:base.reason,
-      x:state.x+(fade > 0 ? residual.dx*fade : 0),
-      y:state.y+(fade > 0 ? residual.dy*fade : 0)}
+    const display = present(state,target,fade)
     if (typeof trace === 'function') drawn = {round:info.round,role:info.role,time:now(),offset,start,waitMs,snapshotTick,
-      pending:[...pending.keys()],base:pose(base),predicted:pose(state),display:pose(display),cause}
-    log?.frame(base,state,display,steps,pending,replayMs,offset,socket.bufferedAmount)
+      pending:[...pending.keys()],base:pose(base),predicted:pose(state),cause,
+      display:{...pose(display),sampleT:display.sampleT,s:display.s,hp:display.hp,hitAt:display.hitAt,height:display.height}}
+    log?.frame(base,state,display,steps,pending,now()-began,offset,socket.bufferedAmount)
     cause = null
     return display
   }

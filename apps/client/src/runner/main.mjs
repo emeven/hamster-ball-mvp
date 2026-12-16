@@ -189,8 +189,10 @@ function render(now) {
   if (dirty || !$('hud').hidden) {
     const menu = $('hud').hidden;
     diagnostics?.render();
-    view.render(menu ? idle : state, Math.min(.1,(now-last)/1000),
-      menu ? $('panel').getBoundingClientRect() : null);
+    const won=info?.phase==='won' && $('game').dataset.mall==='a3e';
+    if(dirty) document.body.classList.toggle('mall-win',won);
+    view.render(menu && !won ? idle : state, Math.min(.1,(now-last)/1000),
+      menu ? $('panel').getBoundingClientRect() : null,won);
     client?.submitted();
     dirty = false;
   }
@@ -235,7 +237,7 @@ try {
   }
   if (gl) {
     const {createView} = await import('./view/index.mjs');
-    view = createView($('game'));
+    view = createView($('game'),()=>dirty=true);
     graphics = 'WebGL 2';
   } else {
     view = lightView($('game'));

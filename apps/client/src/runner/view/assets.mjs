@@ -5,7 +5,7 @@ const catalog = {
   cast:['Hamster.glb','Mouse.glb'],
   scenery:[] // {file, position:[x,y,z], scale} in runner units, decorative only
 };
-const loader=new GLTFLoader();
+export const loader=new GLTFLoader();
 function release(root){
   root.traverse(o=>{
     if(o.isMesh){

@@ -41,10 +41,14 @@ function gateDelay(last, state, waitMs, dt) {
   const kind = row?.lanes[state.target+1]
   const needed = kind==='bar' ? 'crouch' : kind==='low' ? 'jump' : null
   const waiting = needed && state.pose!==needed && last.display.pose!==needed
-  const near = waiting && !state.vx && row.start-last.display.s < state.speed*1.25
+  const approach = waitMs>200 ? 1.25 : .65
+  const near = waiting && !state.vx && row.start-last.display.s < state.speed*approach
   // A ~600 ms crossing with a 190 ms jump lead needs over 410 ms.
   // Allow one jitter reserve for presentation only (500 ms hard limit).
-  const goal = near && waitMs>200 ? Math.min(500,waitMs+tuning.reserve) : 0
+  // On ordinary links a last-moment jump can still arrive a frame late.
+  // Use just the negotiated budget there. Leave the <=120 ms tiers live.
+  const limit = waitMs>200 ? Math.min(500,waitMs+tuning.reserve) : waitMs
+  const goal = near && waitMs>120 ? limit : 0
   return Math.max(last.delay-dt*.4, Math.min(goal,last.delay+dt*.32))
 }
 
@@ -483,7 +487,7 @@ export function connect({
     const dt = shown ? time-shown.time : 0
     const confirmed = shown && base.hits>shown.display.hits
     const continuous = shown && !confirmed && dt>=0 && dt<150
-    let delay = continuous && info.role==='A' && (shown.delay || waitMs>200) ?
+    let delay = continuous && info.role==='A' && (shown.delay || waitMs>120) ?
       Math.max(0,Math.min(target-base.t,gateDelay(shown,state,waitMs,dt),target-shown.display.sampleT)) : 0
     // Sample road and vertical pose at the SAME instant, using real inputs
     // only. This second sample never advances the simulation or emits events.

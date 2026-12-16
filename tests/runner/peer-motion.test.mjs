@@ -40,21 +40,23 @@ function fixture(t,role,mode,at,waitMs=400) {
 
 // #31085132. A cleared the lane before B's action, but the vertical
 // command first reached A after local prediction had crossed the front.
-for (const [group,late,lead=300] of [[2,104],[2,300],[2,435,190],[7,315]]) {
+for (const [group,late,lead=300,budget=400] of [
+  [2,22,212,200],[2,30,130,1000*8/60],[2,104],[2,300],[2,435,190],[7,315]
+]) {
   test('A displays the real clearance at gate '+group+' with a '+late+' ms late forward',t=>{
     const row=getRows().find(r=>r.group===group)
     const script=getScript('B'), edge=script.find(e=>e.role==='B' && e.at===row.at-300)
     edge.at=row.at-lead
     const prior=script.filter(e=>e.at<edge.at)
-    const {snap,draw,forward,frames}=fixture(t,'A','full',row.at-1400)
-    const crossing=[]
+    const {snap,draw,forward,frames}=fixture(t,'A','full',row.at-1400,budget)
+    const crossing=[], age=budget>200 ? 700 : budget+100
     let last,seen=false
     for(let time=row.at-1400;time<row.at+late+1300;time+=10) {
-      if(time%50===0) snap(time-700,time-700>=edge.at?[...prior,edge]:prior)
+      if(time%50===0) snap(time-age,time-age>=edge.at?[...prior,edge]:prior)
       if(!seen && time>=row.at+late) {forward(edge);seen=true}
       const d=draw(time)
       if(last) assert.ok(d.s>=last.s)
-      assert.ok(d.sampleT<=time && time-d.sampleT<=500)
+      assert.ok(d.sampleT<=time && time-d.sampleT<=(budget>200?500:budget)+1e-6)
       assert.equal(d.hp,5)
       assert.ok(d.t-d.hitAt>560)
       if(!seen) assert.equal(d.pose,'run')

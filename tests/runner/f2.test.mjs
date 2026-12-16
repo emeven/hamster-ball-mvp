@@ -1,0 +1,42 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {Room} from '../../apps/server/src/runner/index.mjs';
+
+for (const host of ['A','B','A']) test('GD-004 lock and race, first ready '+host,()=>{
+  const room=new Room({code:'123456',mode:'sample'});
+  const join=()=>room.join({readyState:1,send(){}});
+  const cmd=(seat,type,extra={})=>room.command(seat,{type,round:room.round,
+    revision:room.revision,requestId:(seat.requestId||0)+1,layout:room.layout,...extra});
+  const first=join();
+  cmd(first,'ready');
+  assert.equal(first.ready,false);
+  const second=join();
+  const [a,b]=host==='A'?[first,second]:[second,first];
+  const revision=room.revision;
+  cmd(a,'swap');
+  assert.notEqual(a.role,host);
+  cmd(b,'ready',{revision});
+  assert.equal(b.ready,false);
+  cmd(a,'ready');
+  const role=a.role;
+  cmd(b,'swap');
+  cmd(b,'cancelReady',{role:a.role});
+  assert.equal(a.ready,true);
+  assert.equal(a.role,role);
+  const duplicate=a.requestId;
+  cmd(a,'cancelReady');
+  cmd(a,'ready',{requestId:duplicate});
+  assert.equal(a.ready,false);
+  cmd(b,'swap');
+  assert.equal(a.role,host);
+  cmd(b,'ready');
+  cmd(a,'ready');
+  assert.equal(room.phase,'countdown');
+  const start=room.start;
+  cmd(a,'cancelReady');
+  cmd(b,'swap');
+  cmd(a,'ready');
+  assert.equal(room.start,start);
+  assert.equal(a.ready,true);
+  assert.equal(a.role,host);
+});

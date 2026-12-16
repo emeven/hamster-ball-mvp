@@ -1,3 +1,4 @@
+import {localGame} from './local.mjs';
 import {lightView} from './view/light.mjs';
 import {connect} from './net/index.mjs';
 import {bind} from './input/index.mjs';
@@ -17,10 +18,29 @@ const guide = {
 };
 const seatName = {A:'换道',B:'跳蹲'};
 const fmt = n => Number.isFinite(n) ? Math.round(n)+' ms' : '—';
+const recovery = document.createElement('div');
+recovery.style.cssText = 'position:fixed;top:42%;width:100%;text-align:center;pointer-events:auto';
+for (const [label,action] of [['重新连接',()=>client.reconnect()],['退出房间',()=>$('leave').click()]]) {
+  const button = document.createElement('button');
+  button.textContent = label;
+  button.onclick = action;
+  recovery.append(button);
+}
+recovery.hidden = true;
+$('hud').append(recovery);
+$('count').setAttribute('role','status');
 function change(next) {
   info = next;
   dirty = true;
   const {phase,role,mode,code,players,ready,otherReady} = next;
+  const screen = phase==='waiting' ? (players<2?'waiting':'ready') : phase;
+  document.body.dataset.screen = screen;
+  $('routes').hidden = true;
+  $('join').hidden = true;
+  $('invite').hidden = screen!=='waiting';
+  $('receipt').hidden = screen==='ready';
+  $('seats').hidden = screen!=='ready';
+  $('guide').hidden = screen==='waiting';
   const live = ['countdown','running','paused'].includes(phase);
   const done = ['won','lost'].includes(phase);
   document.body.classList.toggle('playing',live);
@@ -39,27 +59,73 @@ function change(next) {
     const result = phase==='won'?'通关':state.reason==='caught'?'被购物车追上':'球体破裂';
     $('chapter').textContent = result+' · '+Math.floor(state.s)+' U · '+(state.t/1000).toFixed(2)+' 秒';
   }
-  $('seats').textContent = role ? ['A','B'].map(r=>{
-    const me = r===role;
-    const status = !me && players<2 ? '待加入' : (me?ready:otherReady)?'已准备':'未准备';
-    return r+'　'+seatName[r]+'　'+(me?'你　':'队友')+'　'+status;
-  }).join('\n') : '';
-  $('guide').textContent = next.message || guide[role] || '';
-  $('ready').textContent = ready?'已准备，等队友':done?'原路再来一局':'准备出发';
-  $('ready').disabled = ready || players<2 || !role;
-  $('swap').disabled = players<2 || !role;
-  $('copy').hidden = $('ready').hidden = $('swap').hidden = phase==='error';
-  $('count').textContent = phase==='paused'?'等待重连':'';
+  if (screen==='waiting') {
+    $('chapter').textContent = '🛒  '+routes[mode]+'　1/2';
+    $('title').textContent = '等待好友加入…';
+  }
+  if (screen==='ready') {
+    [...$('seats').children].forEach((el,i)=>{
+      const me = role===['A','B'][i], ok = me?ready:otherReady;
+      el.classList.toggle('ok',ok);
+      el.textContent = (me?'你':'队友')+' · '+(ok?'已准备 ✓':'未准备 ○');
+      const hint = document.createElement('small');
+      hint.textContent = i?'↑ 跳跃　↓ 蹲 / 快落':'← → 换道';
+      hint.dataset.touch = i?'上滑跳跃 · 下滑蹲 / 快落':'左右滑动换道';
+      el.append(hint);
+    });
+  }
+  $('ready').textContent = ready?'取消准备':done?'原路再来一局':'准备出发';
+  $('ready').disabled = !next.local && (players<2 || !role);
+  $('ready').classList.toggle('cancel',!!ready);
+  $('swap').disabled = !!(ready || otherReady || players<2 || !role);
+  $('swap').textContent = ready || otherReady?'🔒 角色已锁定':'⇄ 交换角色';
+  $('swap').hidden = !!next.local;
+  $('ready').parentElement.hidden = !done && screen!=='ready';
+  $('leave').textContent = next.local?'← 返回首页':'← 退出房间';
+  $('role').textContent = next.local?next.label:role+' · '+seatName[role];
+  if (next.local) $('guide').textContent = next.label;
+  if (phase==='error' && !role) {
+    $('room').hidden = true;
+    $('join').hidden = false;
+    $('joinError').textContent = next.message;
+    $('code').value = code;
+    $('enter').disabled = !validCode(code);
+  }
+  recovery.hidden = phase!=='paused' || !!next.plan;
+  $('count').style.fontSize = phase==='countdown'?'':'clamp(16px,4vw,28px)';
+  $('count').textContent = phase==='paused' ? '同步暂停 · '+(next.message?'正在重连':'等待队友') :
+    phase==='running' && next.weak ? '弱网 · 正在同步' : '';
 }
-function join(code) {
+function join(code,intent='join') {
+  $('stats').hidden=true;
+  $('joinError').textContent='';
+  client?.close();
   unlock();
-  const options = {code,mode:$('route').value,gap};
+  const options = {code,intent,mode:$('route').value,gap};
   change({...options,phase:'connecting',players:0});
   client = connect({...options,diagnostics,onChange:change,onEvent:sound});
 }
-$('create').onclick = () => join(makeCode());
+$('create').onclick = () => join(makeCode(),'create');
+$('openJoin').onclick = () => {
+  document.body.dataset.screen='join';
+  $('home').hidden=true;
+  $('join').hidden=false;
+  $('code').focus();
+};
+$('back').onclick = () => location.replace(location.pathname);
+$('code').oninput = () => {
+  $('joinError').textContent='';
+  $('code').value = $('code').value.replace(/[^0-9]/g,'');
+  $('enter').disabled = !validCode($('code').value);
+};
+for (const id of ['solo','duo']) $(id).onclick=()=>{
+  unlock();
+  $('stats').hidden=true;
+  client = localGame(id,$('route').value,gap,change,sound);
+  client.ready();
+};
 $('join').onsubmit = e => {e.preventDefault();join($('code').value)};
-$('ready').onclick = () => {unlock();client.ready()};
+$('ready').onclick = () => {unlock();info.ready?client.cancelReady():client.ready()};
 $('swap').onclick = () => client.swap();
 $('leave').onclick = () => {
   client.close();
@@ -71,7 +137,7 @@ $('copy').onclick = async () => {
   try {
     await navigator.clipboard.writeText(url.href);
     $('share').textContent = '已复制 ✓';
-    setTimeout(()=>$('share').textContent='复制邀请',1800);
+    setTimeout(()=>$('share').textContent='复制邀请链接',1800);
   } catch { window.prompt('复制邀请链接', url.href) }
 };
 $('sound').onclick = () => $('sound').textContent = toggle()?'声音 开':'声音 关';
@@ -109,12 +175,16 @@ function render(now) {
     $('life').textContent = '♥'.repeat(state.hp)+'♡'.repeat(5-state.hp);
     $('gap').value = state.gap/state.maxGap;
     if (info.phase==='countdown') $('count').textContent = Math.ceil(state.countdownMs/1000)||'跑！';
+    if (info.phase==='paused' && info.plan) {
+      const seconds = Math.ceil(state.resumeMs/1000);
+      $('count').textContent = seconds>3?'同步暂停 · 准备恢复':seconds>0?'恢复倒计时 '+seconds:'等待同步恢复';
+    }
     if (info.phase==='running') wheels(state);
   }
   if (now>=refresh) {
     refresh = now+250;
     const m = client?.metrics();
-    $('net').textContent = m?'▂▅▇ '+fmt(m.rtt):graphics;
+    $('net').textContent = m?'▂▅▇ '+fmt(m.rtt):'性能';
     $('download').hidden = !client;
     $('metrics').textContent = !m?'进入房间后显示双端指标':[
       graphics+' · '+info.role+' · '+info.code+' · 第 '+info.round+' 局',
@@ -153,7 +223,7 @@ try {
   bind($('game'),(...args)=>client?.send(...args),diagnostics);
   window.addEventListener('resize',()=>dirty=true);
   $('notice').hidden = true;
-  $('create').disabled = $('enter').disabled = false;
+  $('create').disabled = false;
   if (Object.hasOwn(routes,params.get('mode'))) $('route').value = params.get('mode');
   if (validCode(params.get('room'))) join(params.get('room'));
   requestAnimationFrame(render);

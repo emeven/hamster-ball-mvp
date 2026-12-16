@@ -1,3 +1,4 @@
+import { baselineId, tuning } from '@hamster/shared/src/runner/weak-network.mjs'
 import { createState, step } from '@hamster/shared/src/runner/sim/index.mjs'
 import { getLayout } from '@hamster/shared/src/runner/levels/index.mjs'
 
@@ -32,7 +33,7 @@ function replay(base, target, pending, log) {
 }
 
 export function connect({
-  diagnostics:log, trace = globalThis.squeakTrace, code, mode = 'full', gap = 2.70, onChange = () => {}, onEvent = () => {},
+  diagnostics:log, trace = globalThis.squeakTrace, code, intent, mode = 'full', gap = 2.70, onChange = () => {}, onEvent = () => {},
   url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + PATH
 }) {
   let info = {code, role:null, mode, gap, players:0, ready:false, otherReady:false, phase:'connecting', round:0}
@@ -41,10 +42,18 @@ export function connect({
   let base, seq, eventId, inputs, events, corrections, history, clock, previous, residual, lastDraw
   // Optional drill telemetry. Never include credentials or retain frame logs in a normal session.
   const pose = ({t,x,y,target,lastLane,vx,pose}) => ({t,x,y,target,lastLane,vx,pose})
+  const flights = new Set()
+  let aligned, planAck, runningSince, generation = 0, timeline, fastUntil = 0
+  function recordNetwork(kind, detail = {}) {
+    timeline.push({kind,local:now(),offset,start,waitMs,generation,tick:snapshotTick,...detail})
+    if (timeline.length>1024) timeline.shift()
+  }
   let snapshotTick, cause, sealed, lastSync, lastProbe, drawn, priorProbe
   let replaySteps, correction, syncing, longFrames, lastSubmitted
   const pending = new Map(), records = new Map()
   function reset() {
+    timeline = []
+    aligned = planAck = null
     base = createState(info.mode, info.gap)
     sealed = {A:0,B:0}
     drawn = null
@@ -82,15 +91,20 @@ export function connect({
     return clock = Math.max(clock, now()+offset-start, base.t)
   }
   function ping() {
-    lastProbe = now()
-    write({type:'ping',at:lastProbe})
+    const time = now()
+    for (const at of flights) if (time-at>=tuning.timeout) flights.delete(at)
+    if (flights.size>=tuning.inFlight) return
+    lastProbe = time
+    if (write({type:'ping',at:lastProbe})) flights.add(lastProbe)
   }
   function resample(time, downlink = false) {
+    fastUntil = time+tuning.burst
     if (!downlink) priorProbe = null
     // A burst of rejects must not generate a burst of probes. Ignore replies
     // still in flight from before this clock reset.
     if (time-lastSync < 500) return
     lastSync = time
+    if (downlink && info.phase==='running') write({type:'clockConflict',round:info.round,generation})
     priorProbe = downlink && waitMs > 200 ? samples.at(-1) : null
     samples = []
     ping()
@@ -101,8 +115,13 @@ export function connect({
     log?.read(msg.type,time)
     if (msg.type === 'error') log?.error('server')
     if (msg.type === 'error') return fail(msg.message)
-    if (msg.type === 'probe') return write({type:'probe',at:msg.at})
+    if (msg.type === 'probe') {
+      if (msg.id==null) return write({type:'probe',at:msg.at})
+      if (msg.round!==info.round || msg.generation!==generation || msg.role!==info.role) return
+      return write({...msg,local:time,corrected:time+offset})
+    }
     if (msg.type === 'pong') {
+      flights.delete(msg.at)
       // A historical minimum RTT can describe the opposite link asymmetry.
       // Keep the low-RTT estimator, but bound its lifetime by wall time.
       if (msg.at < lastSync || time-msg.at > 1500) return
@@ -123,29 +142,69 @@ export function connect({
       return
     }
     if (msg.type === 'info') {
-      if (!samples.length) offset = msg.now-time
+      if (msg.round<info.round || (msg.round===info.round && (
+          (msg.generation??0)<generation || (msg.planVersion??0)<(info.planVersion??0) ||
+          (info.committed && msg.generation===generation && msg.phase==='paused' &&
+           msg.planVersion<=info.committed)))) return
+      if (msg.phase==='running' && msg.generation>0 &&
+          (!msg.committed || msg.committed!==msg.planVersion || msg.committed!==planAck)) return
+      if (!samples.length && !info.role) offset = msg.now-time
       const {type, token:seat, layout:serverLayout, start:epoch, waitMs:budget, now:_, ...next} = msg
       token = seat ?? token
       retries = 0
       layout = getLayout(next.mode,next.gap)
       if (layout.digest !== serverLayout?.digest) return fail('关卡版本不同，请刷新页面')
       const changed = next.round !== info.round || next.mode !== info.mode || next.gap !== info.gap
+      const entering = next.phase==='running' && info.phase!=='running'
+      const newFreeze = next.phase==='paused' && (generation!==next.generation || !aligned)
+      generation = next.generation ?? 0
       info = next
       start = epoch
       waitMs = budget
       log?.info(next,layout,start,waitMs,offset,changed,pending)
       if (changed) reset()
+      if (entering) {
+        runningSince = time
+        clock = base.t
+      }
+      if (newFreeze) {
+        aligned = planAck = null
+        for (const edge of info.voided ?? []) {
+          const rec = records.get(key(edge))
+          if (rec?.generation===edge.generation && rec.ackAt==null) {
+            Object.assign(rec,{status:'rejected',reason:'pause-void',ackAt:time})
+          }
+        }
+        resample(time)
+      }
+      recordNetwork('phase',{phase:info.phase,plan:info.plan,reason:info.pauseReason,weak:info.weak})
       if (info.phase === 'paused' || info.phase === 'waiting') {
         pending.clear()
         residual = previous = lastDraw = lastSubmitted = null
+        drawn = null
+        history = []
+        syncing = false
         clock = base.t
       }
       terminalUpdate = info.phase === "won" || info.phase === "lost"
       if (!terminalUpdate) onChange({...info})
       return
     }
-    if (msg.round !== info.round) return
+    if (msg.round !== info.round || (msg.generation??0)!==generation) return
+    if (msg.type==='recalibrate') return resample(time)
+    if (msg.type==='budget') {
+      if (msg.budgetVersion<(info.budgetVersion??0)) return
+      waitMs = msg.waitMs
+      info = {...info,weak:true,budgetVersion:msg.budgetVersion}
+      recordNetwork('budget',{old:msg.old,effectiveTick:msg.effectiveTick,reason:msg.reason,version:msg.budgetVersion})
+      onChange({...info})
+      return
+    }
     if (msg.type === 'snap') {
+      if ((msg.phase && msg.phase!==info.phase) || (msg.planVersion??0)<(info.planVersion??0) ||
+          (msg.budgetVersion??0)<(info.budgetVersion??0)) return
+      if (info.phase==='paused' && (!msg.baseline || msg.baseline!==info.baseline ||
+          msg.baseline!==baselineId(msg,layout.digest))) return
       if (msg.tick < snapshotTick || msg.state.t < base.t) return log?.ignored('old-snapshot')
       // A snapshot from the apparent future or a much faster downlink
       // merits a fresh exchange. Never derive the offset from a snap alone.
@@ -169,7 +228,7 @@ export function connect({
       seq = Math.max(seq,msg.last[info.role])
       const wasSyncing = syncing
       syncing = false
-      history.push(base)
+      if (history.at(-1)?.t!==base.t) history.push(base)
       while (history.length > 1 && base.t-history[0].t > 2000) history.shift()
       for (const [id,input] of pending) {
         if (input.seq <= msg.ack[input.role]) {
@@ -186,12 +245,32 @@ export function connect({
         }
       }
       log?.snap(msg,time,pending.size,wasSyncing,offset)
+      if (info.phase==='paused') {
+        clock = base.t
+        const proof = {round:info.round,generation,role:info.role,tick:msg.tick,
+          baseline:msg.baseline,layout:layout.digest}
+        if (aligned!==msg.baseline) {
+          aligned = msg.baseline
+          recordNetwork('freeze',{state:base,ack:sealed,eventId,baseline:aligned})
+          write({type:'baselineAck',...proof})
+        }
+        if (info.plan && info.plan.version===msg.planVersion && planAck!==msg.planVersion) {
+          planAck = msg.planVersion
+          write({type:'planAck',...proof,planVersion:planAck,resumeAt:info.plan.resumeAt})
+          recordNetwork('planAck',{version:planAck})
+        }
+      }
+      if (msg.weak!==info.weak) {
+        info = {...info,weak:msg.weak}
+        recordNetwork('weak',{weak:msg.weak})
+        onChange({...info})
+      }
       if (terminalUpdate) {
         terminalUpdate = false
         onChange({...info})
       }
     } else if (msg.type === 'input') {
-      if (msg.seq <= sealed[msg.role] || records.get(key(msg))?.status === 'rejected') return
+      if (info.phase!=='running' || msg.seq <= sealed[msg.role] || records.get(key(msg))?.status === 'rejected') return
       cause = 'forward:' + key(msg)
       const id = key(msg)
       pending.set(id,msg)
@@ -235,19 +314,22 @@ export function connect({
       }
     } else if (msg.type === 'event' && msg.eventId > eventId) {
       eventId = msg.eventId
+      recordNetwork('event',{eventId,at:msg.event.at,delay:time+offset-start-msg.event.at})
       events.push({eventId,...msg.event})
       log?.event(msg.event,eventId)
       onEvent({...msg.event,eventId})
     }
   }
   function open() {
+    aligned = planAck = null
+    flights.clear()
     socket = new WebSocket(url)
     samples = []
     lastReceived = now()
     priorProbe = null
     lastSync = -Infinity
     socket.onopen = () => {
-      write({type:'join',code,mode,gap,token,diagnostics:log?true:undefined})
+      write({type:'join',intent,code,mode,gap,token,diagnostics:log?true:undefined})
       ping()
     }
     socket.onmessage = e => { if (!stopped) receive(JSON.parse(e.data)) }
@@ -261,7 +343,7 @@ export function connect({
       residual = previous = lastDraw = lastSubmitted = null
       pending.clear()
       clock = base.t
-      info = {...info,phase:token?'paused':'connecting',message:'正在恢复连接…'}
+      info = {...info,plan:null,phase:token?'paused':'connecting',message:'正在恢复连接…'}
       onChange({...info})
       retry = setTimeout(open,Math.min(2000,250*retries))
     }
@@ -270,19 +352,22 @@ export function connect({
         log?.error('sync-timeout')
         socket.close()
       }
-      else if (samples.length < 3 || now()-lastProbe >= 350) ping()
-    },100)
+      else if (info.phase==='paused' || now()<fastUntil) {
+        if (now()-lastProbe>=tuning.fast-1) ping()
+      } else if (samples.length < 3 || now()-lastProbe >= 350) ping()
+    },50)
   }
   open()
 
   function send(action,touchStartMs,source,raw) {
     const recognized = log && now()
-    if (info.phase !== 'running' || syncing ||
+    // Ignore a swipe begun before the commit, including an origin held across a disconnect.
+    if (info.phase !== 'running' || syncing || (touchStartMs!=null && touchStartMs<runningSince) ||
       !controls[info.role]?.includes(action)) {
       log?.input(action,source,raw,recognized,touchStartMs,info.phase!=='running'?info.phase:syncing?'syncing':'role')
       return false
     }
-    const input = {type:'input',role:info.role,action,seq:++seq,round:info.round,at:gameTime()}
+    const input = {type:'input',generation,role:info.role,action,seq:++seq,round:info.round,at:gameTime()}
     const record = {...input,status:'sent',sentAt:now(),touchStartMs,offset,start,waitMs,snapshotTick}
     if (!write(input)) {
       log?.input(action,source,raw,recognized,touchStartMs,'offline')
@@ -298,6 +383,7 @@ export function connect({
   }
 
   function frame() {
+    if (info.phase==='paused' && info.plan) return {...base,resumeMs:info.plan.resumeAt-now()-offset}
     if (info.phase === 'countdown') return {...base,countdownMs:Math.max(0,start-now()-offset)}
     if (info.phase !== 'running') return {...base}
     const target = gameTime()
@@ -368,10 +454,19 @@ export function connect({
       ackP95:p95(local.filter(r=>r.ackAt).map(r=>r.ackAt-r.sentAt))
     }
   }
+  let requestId = 0;
+  function lobby(type) {
+    if (!['waiting','won','lost'].includes(info.phase) || info.players!==2) return false
+    if (type==='swap' && (info.ready || info.otherReady)) return false
+    if (type==='cancelReady' && !info.ready) return false
+    return write({type,round:info.round,revision:info.revision,requestId:++requestId,layout})
+  }
   return {
-    ready:()=>write({type:'ready',round:info.round,layout}),
-    swap:()=>write({type:'swap',round:info.round}),
+    ready:()=>lobby('ready'),
+    cancelReady:()=>lobby('cancelReady'),
+    swap:()=>lobby('swap'),
+    reconnect:()=>{ if (info.phase==='paused') socket?.close() },
     send,close,frame,submitted,metrics,
-    report:()=>structuredClone({info,metrics:metrics(),inputs,events,state:base,layout,corrections})
+    report:()=>structuredClone({info,timeline,metrics:metrics(),inputs,events,state:base,layout,corrections})
   }
 }

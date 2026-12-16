@@ -138,7 +138,10 @@ export function createView(canvas){
     if(!(w&&h)) return;
     if(width!==w||height!==h){
       width=w; height=h;
-      renderer.setPixelRatio(Math.min(1.65,devicePixelRatio,Math.sqrt(1450000/(w*h))));
+      // Keep the camera and HUD in CSS pixels. Limit multisample work on touch devices.
+      const touch=window.matchMedia('(pointer:coarse)').matches;
+      renderer.setPixelRatio(Math.min(touch?1.25:1.65,devicePixelRatio,
+        Math.sqrt((touch?780000:1450000)/(w*h))));
       renderer.setSize(w,h,false);
       camera.aspect=w/h;
     }
@@ -156,6 +159,7 @@ export function createView(canvas){
     shell.material.uniforms.impact.value=shock;
     tilt+=(Math.sign(vx)-tilt)*clamp(dt*22);
     mice.forEach((m,i)=>{
+      if(m.sample){m.sample(state);return;}
       const look=i===0?Math.max(shock,clamp((danger-.5)*2)):shock*.55;
       m.animate(t/1000,clamp(y*2),low,tilt,shock,look);
     });
@@ -173,7 +177,10 @@ export function createView(canvas){
     camera.updateProjectionMatrix();
     // Keep the outside lane visible even when the phone is narrower than the track.
     const follow=Math.max(.35,1-Math.max(0,camera.aspect-.56)*.69);
-    camera.position.set(x*follow,1.61+.15*y,1.8+.48*clamp((.54-camera.aspect)*4));
+    // Fixed per viewport. Leave room for the 1 U jump apex even in portrait,
+    // without zooming when an input, correction or hit changes ball height.
+    const distance=Math.max(1.8+.48*clamp((.54-camera.aspect)*4),.98/camera.aspect);
+    camera.position.set(x*follow,1.61+.15*y,distance);
     camera.rotation.x=-.293+.047*u;
     if (panel) {
       // Frame the two mice in the free area alongside or above the ticket.
@@ -191,6 +198,7 @@ export function createView(canvas){
   }
   function dispose(){
     disposed=true;
+    mice.forEach(m=>m.dispose?.());
     const assets=new Set([plane,paint,texture,...kinds.map(k=>prototypes[k].geometry)]);
     scene.traverse(m=>{if(m.isMesh){assets.add(m.geometry);assets.add(m.material);}});
     for(const a of assets) a.dispose();

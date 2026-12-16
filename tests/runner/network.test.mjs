@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { attachRunner, waitSteps } from '../../apps/server/src/runner/index.mjs';
 import { connect } from '../../apps/client/src/runner/net/index.mjs';
+import { baselineId, tuning } from '../../packages/shared/src/runner/weak-network.mjs';
 import { getLayout, getScript } from '../../packages/shared/src/runner/levels/index.mjs';
 
 async function until(predicate, label, limit = 6000) {
@@ -60,24 +61,86 @@ test('T08a authoritative RTT profiles (slower endpoint, inclusive cutoffs)', () 
   }
 });
 
+// These raw clients share the server's monotonic clock. Keep transport delay
+// real and answer the numbered game probes independently of player inputs.
+async function openPeer(endpoint, join) {
+  const ws = new WebSocket(endpoint), messages = [];
+  const send = m=>ws.send(JSON.stringify(m));
+  const info = ()=>messages.findLast(m=>m.type==='info');
+  ws.onmessage = e=>{
+    const m = JSON.parse(e.data);
+    if (m.type!=='probe') return messages.push(m);
+    const local = performance.now();
+    send(m.id==null ? m : {...m,local,corrected:local});
+  };
+  await once(ws,'open');
+  send({type:'join',...join});
+  await until(info,'join');
+  return {ws,send,messages,info};
+}
+
+async function recover(t, peers, round, previousGeneration) {
+  const generation = previousGeneration+1;
+  const paused = m=>m.type==='snap' && m.phase==='paused' &&
+    m.round===round && m.generation===generation;
+  await until(()=>peers.every(p=>p.messages.some(paused)),'both frozen');
+  const frozen = peers[0].messages.find(paused);
+  const proofs = peers.map(p=>{
+    const {role,mode,gap,layout} = p.info();
+    assert.equal(layout.digest,getLayout(mode,gap).digest);
+    const snap = p.messages.find(paused);
+    assert.equal(snap.tick,frozen.tick);
+    assert.equal(snap.baseline,frozen.baseline);
+    assert.equal(baselineId(snap,layout.digest),snap.baseline);
+    return {round,generation,role,tick:snap.tick,baseline:snap.baseline,layout:layout.digest};
+  });
+  peers.forEach((p,i)=>p.send({type:'baselineAck',...proofs[i]}));
+
+  // Keep the original deadline per phase. No input is legal at countdown zero
+  // until both clients see the server's matching commit.
+  await until(()=>peers.every(p=>p.info().plan),'both have recovery plan');
+  const {version,countAt,resumeAt} = peers[0].info().plan;
+  assert.ok(countAt>=frozen.now+tuning.stable+tuning.distribute);
+  assert.equal(resumeAt,countAt+tuning.countdown);
+  for (const [i,p] of peers.entries()) {
+    const m = p.info();
+    assert.equal(m.phase,'paused');
+    assert.equal(m.generation,generation);
+    assert.equal(m.planVersion,version);
+    assert.deepEqual(m.plan,{version,countAt,resumeAt});
+    assert.equal(m.baseline,frozen.baseline);
+    p.send({type:'planAck',...proofs[i],planVersion:version,resumeAt});
+  }
+  const running = m=>m.type==='snap' && m.phase==='running' && m.generation===generation;
+  await until(()=>peers.every(p=>p.messages.some(running)),'both resumed');
+  for (const p of peers) {
+    const commit = p.messages.find(running);
+    assert.equal(commit.round,round);
+    assert.equal(commit.committed,version);
+    assert.ok(commit.now>=resumeAt);
+    assert.equal(commit.start,resumeAt-frozen.state.t);
+    assert.equal(commit.tick,frozen.tick);
+    assert.deepEqual(commit.state,frozen.state);
+    assert.equal(commit.eventId,frozen.eventId);
+    assert.deepEqual(commit.ack,frozen.ack);
+    for (const snap of p.messages.filter(paused)) {
+      assert.equal(snap.tick,frozen.tick);
+      assert.deepEqual(snap.state,frozen.state);
+    }
+  }
+  t.diagnostic(JSON.stringify({round,generation,tick:frozen.tick,version,
+    countdownMs:resumeAt-countAt,waitMs:peers[0].info().waitMs}));
+}
+
 test('T08d/T10b duplicate packet, stale round, role spoof, disconnect & resume', async t=>{
   const {url} = await fixture(t);
   const code='234567', mode='drill', gap=2.16;
-  async function open(token) {
-    const ws = new WebSocket(url);
-    const messages = [];
-    const send = obj=>ws.send(JSON.stringify(obj));
-    ws.onmessage = e=>messages.push(JSON.parse(e.data));
-    await once(ws,'open');
-    send({type:'join',code,mode,gap,token});
-    await until(()=>messages.some(m=>m.type==='info'),'join');
-    return {ws,send,messages,info:()=>messages.findLast(m=>m.type==='info')};
-  }
+  const open = token=>openPeer(url,{code,mode,gap,token});
   const a = await open(), b = await open();
   for (const user of [a,b]) user.send({type:'ready',round:0,layout:getLayout(mode,gap)});
   await until(()=>a.info().phase==='running','start');
-  const {round, start} = a.info();
-  const edge = {type:'input',role:'A',round,seq:1,action:'left',at:performance.now()-start};
+  const {round, start, generation} = a.info();
+  const edge = {type:'input',role:'A',round,generation,seq:1,action:'left',at:performance.now()-start};
   a.send(edge);
   a.send(edge);
   a.send({...edge,seq:2,round:0});
@@ -89,6 +152,7 @@ test('T08d/T10b duplicate packet, stale round, role spoof, disconnect & resume',
   await until(()=>a.info().phase==='paused','pause');
   await sleep(1000);
   const resumed = await open(b.info().token);
+  await recover(t,[a,resumed],round,generation);
   await until(()=>resumed.messages.some(m=>m.type==='snap' && m.phase==='running'),'resume');
   const snap = resumed.messages.findLast(m=>m.type==='snap');
   assert.equal(snap.state.x,-1.25);
@@ -261,37 +325,25 @@ test('BUG-002 high latency needs repeated evidence from one seat and stays bound
 test('BUG-002 400 ms link plus three uplink bursts, resume and a truly sealed edge', async t=>{
   const {url,slow} = await fixture(t,200);
   const mode = 'drill', code = '534267';
-  async function join(endpoint,token) {
-    const ws = new WebSocket(endpoint), messages = [];
-    const send = m=>ws.send(JSON.stringify(m));
-    ws.onmessage = e=>{
-      const m = JSON.parse(e.data);
-      if (m.type==='probe') send(m);
-      else messages.push(m);
-    };
-    await once(ws,'open');
-    send({type:'join',mode,code,token});
-    const info = ()=>messages.findLast(m=>m.type==='info');
-    await until(info,'join');
-    return {ws,send,messages,info};
-  }
+  const join = (endpoint,token)=>openPeer(endpoint,{mode,code,token});
   let a = await join(slow);
   const b = await join(url);
   for (const p of [a,b]) p.send({type:'ready',round:0,layout:getLayout(mode,2.70)});
   await until(()=>a.info().phase==='running','countdown');
-  const {waitMs,round,token} = a.info();
+  const {waitMs,round,token,generation} = a.info();
   assert.ok(waitMs>=300 && waitMs<=400);
   async function tap(seq,action,extra) {
     // Client and server share the test process's monotonic epoch. Hold the
     // edge before the TCP proxy to recreate the three measured arrival ages.
     const at = performance.now()-a.info().start;
     await sleep(extra);
-    const edge = {type:'input',role:'A',round,seq,action,at};
+    const edge = {type:'input',role:'A',round,generation:a.info().generation,seq,action,at};
     a.send(edge);
     a.send(edge);
     const receipts = ()=>a.messages.filter(m=>m.type==='ack' && m.seq===seq);
     await until(()=>receipts().some(m=>m.status!=='received'),'final ack');
     const ack = receipts().at(-1);
+    assert.equal(ack.generation,edge.generation);
     assert.equal(ack.waitMs,waitMs);
     assert.ok(ack.receivedGameTime-at>=198+extra);
     return ack;
@@ -302,6 +354,7 @@ test('BUG-002 400 ms link plus three uplink bursts, resume and a truly sealed ed
       await until(()=>b.info().phase==='paused','pause');
       a = await join(slow,token);
       assert.equal(a.info().waitMs,waitMs);
+      await recover(t,[b,a],round,generation);
     }
     const ack = await tap(seq,action,delay);
     assert.equal(ack.status,'executed');

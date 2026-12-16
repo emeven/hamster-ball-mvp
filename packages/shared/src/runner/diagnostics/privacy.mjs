@@ -13,7 +13,7 @@ const fields = new Set(`mark incidentId t round role sessionId tick received rec
   renderMs dt action raw seq recognized roleOK sent status count effect when origin submittedAt id rule
   sealedOnArrival effectiveAt sealedThrough sealedTick dx dy event eventId correction cause before
   after distance duration suppressed lateMs frames fps p95 p99 fast over50 over100 touchStartMs
-  startTime group error observerError`.split(/\s+/))
+  generation startTime group error observerError`.split(/\s+/))
 const words = new Set(`A B host joiner clientA clientB LEVEL-002-drill LEVEL-002-full LEVEL-002-sample drill
   full sample fixed-1 GD-003-1.1 v3 V0.3-diag.1 Canvas landscape portrait complete all countdown PHASE
   snap RX run SNAP ping TX pong CLOCK probe info running FRAME input right keyboard ArrowRight INPUT
@@ -25,8 +25,8 @@ const words = new Set(`A B host joiner clientA clientB LEVEL-002-drill LEVEL-002
   protected low wall bar caught broken finish timeout pagehide checkpoint resource javascript unhandledrejection
   websocket server webglcontextlost ERROR REPLAY IGNORED LOSS STOP VISIBILITY LONG_TASK NO_FRAME
   cancel below-threshold repeat old-snapshot ack-cap action-cap unobserved future filtered-old replay
-  syncing offline authoritative`.split(/\s+/).concat(clues,['WebGL 2','']))
-const code = /^(?:[WLB-]{3}|\d{2}-\d+(?::[012])?|(?:forward:|reject:)?[AB]\d{1,16}(?::(?:clock|late|role|seq|action|round|phase|order))?)$/
+  generation pause-void baselineAck planAck budget recalibrate clockConflict syncing offline authoritative`.split(/\s+/).concat(clues,['WebGL 2','']))
+const code = /^(?:[WLB-]{3}|\d{2}-\d+(?::[012])?|(?:forward:|reject:)?[AB]\d{1,16}(?::(?:clock|late|role|seq|action|round|phase|generation|pause-void|order))?)$/
 export function safePeer(value,key='',depth=0) {
   if (depth>12) return false
   if (value==null || typeof value==='boolean' || Number.isFinite(value)) return true

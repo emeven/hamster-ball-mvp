@@ -91,7 +91,12 @@ export class Room {
   join(ws, token) {
     let seat = this.seats.find(s => s.token === token);
     if (!seat) {
-      if (token || this.seats.length >= 2) return;
+      // An offline lobby player may reconnect until someone fills the vacancy.
+      // A live or frozen run, however, is reserved for its two original tokens.
+      if (token || !canPrepare(this.phase)) return;
+      const vacant = this.seats.find(s => !s.ws);
+      if (vacant) this.disconnect(vacant,true);
+      if (this.seats.length >= 2) return;
       seat = {role:this.seats.some(s => s.role === 'A') ? 'B':'A',
         ready:false,token:randomUUID(),receipts:new Map(),lastAt:0};
       this.seats.push(seat);
@@ -299,10 +304,15 @@ export function attachRunner(httpServer) {
     const heartbeat = setInterval(probe,400);
     const deadline = setTimeout(() => ws.terminate(),10000);
     ws.on('error', () => ws.terminate());
+    function depart(leave) {
+      if (seat?.ws !== ws) return;
+      room.disconnect(seat,leave);
+      if (canPrepare(room.phase) && !room.seats.some(s=>s.ws)) rooms.delete(room.code);
+    }
     ws.on('close', () => {
       clearTimeout(deadline);
       clearInterval(heartbeat);
-      if (seat?.ws === ws) room.disconnect(seat,false);
+      depart(false);
     });
     ws.on('message', data => {
       const now = clock();
@@ -337,7 +347,9 @@ export function attachRunner(httpServer) {
         }
         seat = room?.join(ws,m.token);
         if (!seat) {
-          send(ws,{type:'error',message:m.token?'重连已过期，请重新加入':'房间已满，请换一个房间号'});
+          const protectedRun = room?.phase==='paused' && room.seats.some(s=>!s.ws);
+          send(ws,{type:'error',message:m.token?'重连已过期，请重新加入':
+            protectedRun?'对局暂停中，正在等待原队友重连':'房间已满，请换一个房间号'});
           return ws.close(1008);
         }
         clearTimeout(deadline);
@@ -356,8 +368,7 @@ export function attachRunner(httpServer) {
         return;
       }
       if (m.type === 'leave') {
-        room.disconnect(seat,true);
-        if (!room.seats.length) rooms.delete(room.code);
+        depart(true);
         return ws.close();
       }
       if (room.phase === 'countdown') room.advance(now);
@@ -371,7 +382,7 @@ export function attachRunner(httpServer) {
       for (const seat of room.seats.slice()) {
         if (!seat.ws && now-seat.offlineSince > 60000) room.disconnect(seat,true);
       }
-      if (!room.seats.length) rooms.delete(room.code);
+      if (canPrepare(room.phase) && !room.seats.some(s=>s.ws)) rooms.delete(room.code);
       else room.advance(now);
     }
   }, 1000/120);

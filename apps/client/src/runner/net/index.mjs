@@ -74,11 +74,18 @@ export function connect({
     return true
   }
   function close() {
-    write({type:'leave'})
+    if (stopped) return
+    const sent = write({type:'leave'})
     log?.stop('close')
     stopped = true
     clearTimeout(retry)
     clearInterval(timer)
+    // Give the server a chance to process leave before navigation tears down WS.
+    if (sent && socket.addEventListener) return new Promise(resolve=>{
+      const closing = socket
+      const limit = setTimeout(()=>{ closing.close(); resolve() },1200)
+      closing.addEventListener('close',()=>{clearTimeout(limit);resolve()},{once:true})
+    })
     socket?.close()
   }
   function fail(message) {

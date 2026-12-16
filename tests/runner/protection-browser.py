@@ -32,6 +32,8 @@ with sync_playwright() as pw:
     assert frozen==host.evaluate('squeakReport().state')
     host.screenshot(path=out/'wait.png')
     host.click('#recovery button:last-child')
+    assert host.evaluate("document.activeElement.textContent==='继续等待'")
+    host.screenshot(path=out/'confirm.png')
     host.get_by_text('继续等待',exact=True).click()
     guest.context.set_offline(False)
     guest.wait_for_selector('#recovery button.gold:visible')

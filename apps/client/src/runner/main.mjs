@@ -47,7 +47,10 @@ function change(next) {
   $('notice').hidden = true;
   $('role').textContent = role+' · '+seatName[role];
   $('chapter').textContent = routes[mode]+'　/　'+(next.gap===2.16?'对照组':'双人联机');
-  $('number').textContent = code;
+  $('number').textContent = code?.slice(0,3) ?? '';
+  const suffix=document.createElement('span');
+  suffix.textContent=code?.slice(3) ?? '';
+  $('number').append(suffix);
   $('title').textContent = ({connecting:'正在连接…',error:'连接失败',won:'一起逃出来了！',
     lost:'差一点就逃掉了',waiting:players<2?'等好友加入':'搭档已到齐'})[phase];
   const state = done ? client.frame() : null;
@@ -56,14 +59,16 @@ function change(next) {
     $('chapter').textContent = result+' · '+Math.floor(state.s)+' U · '+(state.t/1000).toFixed(2)+' 秒';
   }
   if (screen==='waiting') {
-    $('chapter').textContent = '🛒  '+routes[mode]+'　1/2';
+    $('chapter').textContent = routes[mode]+'　1/2';
     $('title').textContent = '等待好友加入…';
   }
   if (screen==='ready') {
     [...$('seats').children].forEach((el,i)=>{
       const me = role===['A','B'][i], ok = me?ready:otherReady;
       el.classList.toggle('ok',ok);
-      el.textContent = (me?'你':'队友')+' · '+(ok?'已准备 ✓':'未准备 ○');
+      const label=document.createElement('b');
+      label.textContent=(me?'你':'队友')+' · '+(ok?'已准备':'未准备');
+      el.replaceChildren(label);
       const hint = document.createElement('small');
       hint.textContent = i?'↑ 跳跃　↓ 蹲 / 快落':'← → 换道';
       hint.dataset.touch = i?'上滑跳跃 · 下滑蹲 / 快落':'左右滑动换道';
@@ -75,18 +80,23 @@ function change(next) {
   $('ready').disabled = !next.local && (players<2 || !role);
   $('ready').classList.toggle('cancel',!!ready);
   $('swap').disabled = !!(ready || otherReady || players<2 || !role);
-  $('swap').textContent = ready || otherReady?'🔒 角色已锁定':'⇄ 交换角色';
+  $('swap').textContent = '交换角色';
+  if (ready || otherReady) {
+    const reason=document.createElement('small');
+    reason.textContent='角色已锁定';
+    $('swap').append(reason);
+  }
   $('swap').hidden = !!next.local;
   $('ready').parentElement.hidden = !done && screen!=='ready';
-  $('leave').textContent = next.local?'← 返回首页':'← 退出房间';
+  $('leave').textContent = next.local?'返回首页':'退出房间';
   $('role').textContent = next.local?next.label:role+' · '+seatName[role];
   if (next.local) $('guide').textContent = next.label;
-  if (phase==='error' && !role) {
+  if (phase==='error') {
     $('room').hidden = true;
     $('join').hidden = false;
     $('joinError').textContent = next.message;
     $('code').value = code;
-    $('enter').disabled = !validCode(code);
+    paintCode();
   }
   recovery.update(next);
   $('count').style.fontSize = phase==='countdown'?'':'clamp(16px,4vw,28px)';
@@ -112,10 +122,22 @@ $('openJoin').onclick = () => {
   $('code').focus();
 };
 $('back').onclick = () => location.replace(location.pathname);
+function fitJoinForm(){
+  const viewport=window.visualViewport;
+  if (!viewport) return;
+  const inset=Math.max(0,innerHeight-viewport.height-viewport.offsetTop);
+  $('join').style.setProperty('--keyboard',inset+'px');
+}
+window.visualViewport?.addEventListener('resize',fitJoinForm);
+function paintCode(){
+  const value=$('code').value;
+  document.querySelectorAll('.digits span').forEach((box,i)=>box.textContent=value[i]??'');
+  $('enter').disabled = !validCode(value);
+}
 $('code').oninput = () => {
   $('joinError').textContent='';
   $('code').value = $('code').value.replace(/[^0-9]/g,'');
-  $('enter').disabled = !validCode($('code').value);
+  paintCode();
 };
 for (const id of ['solo','duo']) $(id).onclick=()=>{
   unlock();
@@ -126,8 +148,10 @@ for (const id of ['solo','duo']) $(id).onclick=()=>{
 $('join').onsubmit = e => {e.preventDefault();join($('code').value)};
 $('ready').onclick = () => {unlock();info.ready?client.cancelReady():client.ready()};
 $('swap').onclick = () => client.swap();
-$('leave').onclick = () => {
-  client.close();
+$('leave').onclick = async () => {
+  if ($('leave').disabled) return;
+  $('leave').disabled=true;
+  await client.close();
   location.replace(location.pathname);
 };
 $('copy').onclick = async () => {
@@ -139,7 +163,11 @@ $('copy').onclick = async () => {
     setTimeout(()=>$('share').textContent='复制邀请链接',1800);
   } catch { window.prompt('复制邀请链接', url.href) }
 };
-$('sound').onclick = () => $('sound').textContent = toggle()?'声音 开':'声音 关';
+$('sound').onclick = () => {
+  const on=toggle();
+  $('sound').classList.toggle('muted',!on);
+  $('sound').textContent=on?'声音 开':'声音 关';
+};
 $('net').onclick = () => $('stats').hidden = !$('stats').hidden;
 function report() {
   return client && {...client.report(),graphics,viewport:[innerWidth,innerHeight],device:navigator.userAgent};
@@ -184,7 +212,7 @@ function render(now) {
     refresh = now+250;
     recovery.tick();
     const m = client?.metrics();
-    $('net').textContent = m?'▂▅▇ '+fmt(m.rtt):'性能';
+    $('net').textContent = m?fmt(m.rtt):'性能';
     $('download').hidden = !client;
     $('metrics').textContent = !m?'进入房间后显示双端指标':[
       graphics+' · '+info.role+' · '+info.code+' · 第 '+info.round+' 局',

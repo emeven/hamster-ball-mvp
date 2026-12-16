@@ -14,14 +14,14 @@
 <section id="home">
 <h1 aria-label="Squeak Out! 鼠鼠大逃亡"></h1>
 <nav>
-<button class="gold" id="create" disabled><svg width="1.25em" height="1.25em" viewBox="0 0 32 32" fill="white"><circle cx="10" cy="9" r="6"/><rect x="1" y="17" width="18" height="12" rx="5"/><path stroke="white" stroke-width="3" d="M20 14h12m-6-6v12"/></svg>邀请好友一起玩</button>
+<button class="gold" id="create" disabled>邀请好友一起玩</button>
 <button id="openJoin">加入房间</button>
 <button id="solo">单人试跑</button>
 <button id="duo">同机双人</button>
 </nav></section>
 <form id="join" class="paper" hidden>
 <h2>加入房间</h2><label for="code">请输入好友分享的 6 位房间号</label>
-<input id="code" aria-label="房间号" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" required maxlength="6" placeholder="······">
+<div class="digits"><input id="code" aria-label="房间号" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" required maxlength="6"><div aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div></div>
 <div id="joinError" role="alert"></div>
 <button id="enter" class="gold" disabled>加入房间</button><button type="button" id="back">返回首页</button>
 </form>
@@ -42,7 +42,7 @@
 <div class="track"><div id="progress"></div></div>
 <div class="status"><b id="role"></b><span id="distance"></span><span id="life"></span></div>
 <div class="pursuit">购物车 <meter min="0" max="1" low=".33" high=".65" optimum="1" id="gap"></meter></div>
-<div id="count"></div><div id="go">出发！</div></div>
+<div id="count"></div><div id="go" aria-hidden="true">出发！</div></div>
 <aside hidden id="stats"><label class="ticket" id="routes">路线<select id="route" aria-label="选择路线"><option value="full">失控购物车 · 100 秒</option><option value="sample">分路与合流 · 12.5 秒</option><option value="drill">折返练习 · 20 秒</option></select></label><pre id="metrics"></pre><button id="download">导出本局记录 ↓</button>
 <div hidden id="diagnostics">
 <button id="exportAll" disabled>导出全部</button>

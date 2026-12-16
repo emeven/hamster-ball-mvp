@@ -40,7 +40,7 @@ function bubble(){
   return shell;
 }
 
-export function createView(canvas){
+export function createView(canvas,invalidate=()=>{}){
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(60,1,.04,62);
   scene.background=new T.Color(0xc1ecf5);
@@ -53,11 +53,13 @@ export function createView(canvas){
   scene.add(camera);
   const ghost=paint.clone();
   ghost.transparent=true; ghost.opacity=.19; ghost.depthWrite=false;
+  const fallback=new T.Group();
+  scene.add(fallback);
   const deck=street(paint);
   const shops=Array.from({length:4},(_,i)=>shop(paint,i));
   const sections=Array.from({length:10},(_,i)=>{
     const lane=deck.clone();
-    scene.add(lane);
+    fallback.add(lane);
     for(const side of [-1,1]){
       const house=shops[(i+(side===1?2:0))%4].clone();
       house.position.set(side*3.96,0,0);
@@ -67,7 +69,7 @@ export function createView(canvas){
     return lane;
   });
   const gate=finishGate(paint);
-  scene.add(gate);
+  fallback.add(gate);
   const kinds=['wall','low','bar'];
   const prototypes=Object.fromEntries(kinds.map(k=>[k,obstacle(paint,k)]));
   const slots=[];
@@ -100,6 +102,23 @@ export function createView(canvas){
   cart.scale.set(5,1,2.6);
   for(const wheel of wheels) wheel.scale.set(.68,1,1.5);
 
+  let mall;
+  canvas.dataset.mall='loading';
+  Promise.all([import('./mall.mjs'),import('./assets.mjs')])
+    .then(([module,{loader}])=>module.loadMall(loader,()=>disposed,plane,texture))
+    .then(next=>{
+      if(!next) return;
+      if(disposed) return next.dispose();
+      mall=next;
+      scene.add(mall.root);
+      fallback.visible=false;
+      canvas.dataset.mall='a3e';
+      invalidate();
+    }).catch(error=>{
+      canvas.dataset.mall='fallback';
+      console.warn('商场资源未加载，保留基础场景',error);
+    });
+
   function layout({mode,s}){
     for (let i=0;i<sections.length;i++) sections[i].position.z=(s-6*i+114)%60-54;
     gate.position.z=s-getFinish(mode);
@@ -114,7 +133,7 @@ export function createView(canvas){
           const mesh=prototypes[kind].clone();
           const contact=shadow();
           contact.material.opacity=.32;
-          scene.add(mesh);
+          fallback.add(mesh,contact);
           slots.push({mesh,contact});
         }
         const {mesh,contact}=slots[count++];
@@ -131,22 +150,39 @@ export function createView(canvas){
     for(let i=count;i<slots.length;i++) slots[i].mesh.visible=slots[i].contact.visible=false;
   }
 
-  let width=0,height=0,tilt=0;
-  function render(state,dt=1/60,panel=null){
+  let width=0,height=0,tilt=0,compact=false;
+  let slow=0,samples=0,reduced=false;
+  function render(state,dt=1/60,panel=null,won=false){
     if(!state) return;
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!(w&&h)) return;
+    // One downgrade per session. Never feed frame times back into the game,
+    // or resize repeatedly when performance hovers around the threshold.
+    if(panel || document.hidden || !mall){
+      samples=slow=0;
+    } else if(!reduced){
+      if(dt>.036) slow++;
+      if(++samples===16){
+        if(slow>=12){
+          reduced=true;
+          width=0;
+        }
+        samples=slow=0;
+      }
+    }
     if(width!==w||height!==h){
       width=w; height=h;
       // Keep the camera and HUD in CSS pixels. Limit multisample work on touch devices.
       const touch=window.matchMedia('(pointer:coarse)').matches;
-      renderer.setPixelRatio(Math.min(touch?1.25:1.65,devicePixelRatio,
-        Math.sqrt((touch?780000:1450000)/(w*h))));
-      renderer.setSize(w,h,false);
+      compact=touch || w<h;
+      const ratio=Math.min(touch?1.25:1.65,devicePixelRatio,
+        Math.sqrt((touch?780000:1450000)/(w*h)));
+      renderer.setDrawingBufferSize(w,h,reduced?ratio*.72:ratio);
       camera.aspect=w/h;
     }
     const {x,y,s,t,hp,gap,maxGap,vx,pose,hitAt,landAt,crouchAt}=state;
-    layout(state);
+    if(mall) mall.update(state,won,compact);
+    else layout(state);
     const danger=clamp(1-gap/maxGap);
     const shock=clamp(1-(t-hitAt)/260);
     const landed=t>=landAt?clamp(1-(t-landAt)/156):0;
@@ -173,6 +209,7 @@ export function createView(canvas){
       wheel.material.opacity=.35+danger*.45;
     });
     const u=(speedAt(t)-8)/6.4;
+    if(camera.view?.enabled) camera.clearViewOffset();
     camera.fov=60+12*u;
     camera.updateProjectionMatrix();
     // Keep the outside lane visible even when the phone is narrower than the track.
@@ -180,9 +217,18 @@ export function createView(canvas){
     // Fixed per viewport. Leave room for the 1 U jump apex even in portrait,
     // without zooming when an input, correction or hit changes ball height.
     const distance=Math.max(1.8+.48*clamp((.54-camera.aspect)*4),.98/camera.aspect);
-    camera.position.set(x*follow,1.61+.15*y,distance);
-    camera.rotation.x=-.293+.047*u;
-    if (panel) {
+    // In portrait, converge the view on the fork ahead. Keep the ball centred
+    // while shifting the vanishing point, without changing the vertical FOV.
+    const yaw=mall && !panel ? Math.atan2(x,6+distance)*clamp((.74-camera.aspect)*5) : 0;
+    camera.position.set(x*follow+distance*Math.tan(yaw),1.61+.15*y,distance);
+    camera.rotation.set(-.293+.047*u,yaw,0,'YXZ');
+    if(won && mall){
+      // After confirmation, look back from outside the exit at the blocked cart.
+      const portrait=w<h;
+      camera.position.set(0,1.45,portrait?-8:-5.6);
+      camera.rotation.set(0,Math.PI,0);
+      camera.setViewOffset(w,h,portrait?0:-w*.2,portrait?h*.22:0,w,h);
+    } else if (panel) {
       // Frame the two mice in the free area alongside or above the ticket.
       const portrait = panel.right > w*.66;
       if (portrait) {
@@ -198,6 +244,7 @@ export function createView(canvas){
   }
   function dispose(){
     disposed=true;
+    mall?.dispose();
     mice.forEach(m=>m.dispose?.());
     const assets=new Set([plane,paint,texture,...kinds.map(k=>prototypes[k].geometry)]);
     scene.traverse(m=>{if(m.isMesh){assets.add(m.geometry);assets.add(m.material);}});

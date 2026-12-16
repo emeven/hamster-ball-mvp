@@ -167,3 +167,5 @@ nav button:nth-child(n+3){border-top:1px solid #fff6}
  #seats{font-size:4.9vw}
  #seats small:after{font-size:3.7vw}
 }
+
+body.mall-win[data-screen=won] #shade{visibility:hidden}

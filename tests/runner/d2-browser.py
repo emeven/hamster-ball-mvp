@@ -15,7 +15,7 @@ with sync_playwright() as pw:
         errors=[]
         p.on('pageerror',lambda e:errors.append(str(e)))
         if fallback:
-            p.route('**/art/*.glb',lambda r:r.abort())
+            p.route('**/assets/characters/*.glb',lambda r:r.abort())
         p.goto(url)
         expected='0' if fallback else '2'
         p.wait_for_selector('#game[data-cast="'+expected+'"]',state='attached')

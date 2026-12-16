@@ -1,0 +1,93 @@
+套件,顺序,分组,用例,1e3fd51,ee865f1
+runner,1,F1,"D1/D3 inclusive same-link windows, enqueue breaks only consecutive count",通过,通过
+runner,2,F1,"D1 one spike, clock error, duplicate, role and order errors do not manufacture a pause",通过,通过
+runner,3,F1,"D1/D4 quality checks require midpoint, fresh RTT, three corrected uplinks and sufficient samples",通过,通过
+runner,4,F1,"D3,D4 freeze before next seal, void queued input, preserve jump buffer and half lane",通过,通过
+runner,5,F1,"D3 exceed cap, freeze on second late, hold through contact, protection and finish, never undo terminal",通过,通过
+runner,6,F1,"D3,D5 missing round trips at exactly two seconds, crouch, repeated freezes, restart at low tier",通过,通过
+runner,7,F1,"D3 freeze immediately before finish and reconnect in countdown, preserve K and event watermark",通过,通过
+runner,8,F1,D2/D5 fixed sample low-500-A-A,通过,通过
+runner,9,F1,D2/D5 fixed sample high-500-A-A,通过,通过
+runner,10,F1,D2/D5 fixed sample stable-500-A-A,通过,通过
+runner,11,F1,D2/D5 fixed sample low-500-A-B,通过,通过
+runner,12,F1,D2/D5 fixed sample high-500-A-B,通过,通过
+runner,13,F1,D2/D5 fixed sample stable-500-A-B,通过,通过
+runner,14,F1,D2/D5 fixed sample low-500-B-A,通过,通过
+runner,15,F1,D2/D5 fixed sample high-500-B-A,通过,通过
+runner,16,F1,D2/D5 fixed sample stable-500-B-A,通过,通过
+runner,17,F1,D2/D5 fixed sample low-500-B-B,通过,通过
+runner,18,F1,D2/D5 fixed sample high-500-B-B,通过,通过
+runner,19,F1,D2/D5 fixed sample stable-500-B-B,通过,通过
+runner,20,F1,D2/D5 fixed sample low-500-AB-A,通过,通过
+runner,21,F1,D2/D5 fixed sample high-500-AB-A,通过,通过
+runner,22,F1,D2/D5 fixed sample stable-500-AB-A,通过,通过
+runner,23,F1,D2/D5 fixed sample low-500-AB-B,通过,通过
+runner,24,F1,D2/D5 fixed sample high-500-AB-B,通过,通过
+runner,25,F1,D2/D5 fixed sample stable-500-AB-B,通过,通过
+runner,26,F1,D2/D5 fixed sample low-600-A-A,通过,通过
+runner,27,F1,D2/D5 fixed sample high-600-A-A,通过,通过
+runner,28,F1,D2/D5 fixed sample stable-600-A-A,通过,通过
+runner,29,F1,D2/D5 fixed sample low-600-A-B,通过,通过
+runner,30,F1,D2/D5 fixed sample high-600-A-B,通过,通过
+runner,31,F1,D2/D5 fixed sample stable-600-A-B,通过,通过
+runner,32,F1,D2/D5 fixed sample low-600-B-A,通过,通过
+runner,33,F1,D2/D5 fixed sample high-600-B-A,通过,通过
+runner,34,F1,D2/D5 fixed sample stable-600-B-A,通过,通过
+runner,35,F1,D2/D5 fixed sample low-600-B-B,通过,通过
+runner,36,F1,D2/D5 fixed sample high-600-B-B,通过,通过
+runner,37,F1,D2/D5 fixed sample stable-600-B-B,通过,通过
+runner,38,F1,D2/D5 fixed sample low-600-AB-A,通过,通过
+runner,39,F1,D2/D5 fixed sample high-600-AB-A,通过,通过
+runner,40,F1,D2/D5 fixed sample stable-600-AB-A,通过,通过
+runner,41,F1,D2/D5 fixed sample low-600-AB-B,通过,通过
+runner,42,F1,D2/D5 fixed sample high-600-AB-B,通过,通过
+runner,43,F1,D2/D5 fixed sample stable-600-AB-B,通过,通过
+runner,44,F1,"D1/D3 numbered probe bound and timeout, no cross-seat votes",通过,通过
+runner,45,F1,"D4/D5 degrade again during recovery and after commit, no repeated penalties or waiting debt",通过,通过
+runner,46,F1,"D4 client requires matching baseline and commit, discards old forwards, ACKs, touches and events",通过,通过
+runner,47,network,"T08a authoritative RTT profiles (slower endpoint, inclusive cutoffs)",通过,通过
+runner,48,network,"T08d/T10b duplicate packet, stale round, role spoof, disconnect & resume",失败,通过
+runner,49,network,"T02/T08/T10 sample with delayed joiner, victory and same-route retry",通过,通过
+runner,50,network,"BUG-001 sealed, clock, order and duplicate edges cannot change the lane twice",通过,通过
+runner,51,network,BUG-001 fast transport pong but slow game messages use end-to-end RTT,通过,通过
+runner,52,network,BUG-002 high latency needs repeated evidence from one seat and stays bounded,通过,通过
+runner,53,network,"BUG-002 400 ms link plus three uplink bursts, resume and a truly sealed edge",失败,通过
+runner,54,reconciliation,"sealed edge executes once, ACK first = true",通过,通过
+runner,55,reconciliation,"sealed edge executes once, ACK first = false",通过,通过
+runner,56,reconciliation,snapshot beyond outstanding edge keeps its intent until explicit late rejection,通过,通过
+runner,57,reconciliation,"clock reset drops expired and in-flight samples, limits probes, never retries a rejected tap",通过,通过
+runner,58,reconciliation,prediction crosses the middle without a stop and reverses symmetrically,通过,通过
+runner,59,reconciliation,mid-round: new server time rules out the old low RTT offset before the next turn,通过,通过
+runner,60,reconciliation,mid-round: slower exchange disproves a stale minimum RTT at 37000,通过,通过
+runner,61,reconciliation,mid-round: slower exchange disproves a stale minimum RTT at 73000,通过,通过
+runner,62,reconciliation,mid-round: mixed-path pong remains plausible but underestimates the uplink,通过,通过
+runner,63,reconciliation,BUG-002 faster downlink invalidates the high RTT clock before the new pong,通过,通过
+runner,64,sim,"T01 mirrored reversals before, at and beyond the middle, including sub-tick offsets",通过,通过
+runner,65,sim,"T02 40 groups, 51 positive thickness rows, unchanged 03→04 entrance",通过,通过
+runner,66,sim,T02 fixed route A and 180 ms double-switch comparison,通过,通过
+runner,67,sim,T02 fixed route C and 180 ms double-switch comparison,通过,通过
+runner,68,sim,T02 fixed route B and 180 ms double-switch comparison,通过,通过
+runner,69,sim,T02 fixed route D and 180 ms double-switch comparison,通过,通过
+runner,70,sim,"T02 04 middle wall edge, paired input necessity and 150 ms clearance",通过,通过
+runner,71,sim,"T03 jump buffer 120 ms inclusive, landing after fast drop, simultaneous up/down",通过,通过
+runner,72,sim,"T04/T05 immediate crouch, renewal window, recovery, jump interrupt",通过,通过
+runner,73,sim,"T05c/d second bar requires renewal, 25/26 hits shift 27 exit by 174.8 ms",通过,通过
+runner,74,sim,"T06/T07 contact persists, one hit, controls available, and T11d protection boundary",通过,通过
+runner,75,sim,T11c caught on third or second impact at 33–35 depending on trial gap,通过,通过
+runner,76,sim,"T11e within one tick finish wins exact tie only, fatal impact at −1/0/+1 ms",通过,通过
+runner,77,sim,"T11b full high-speed loss, T11e pursuit and finish in one tick",通过,通过
+diagnostics,1,diagnostics,only manual incidents receive an eight-digit server ticket,通过,通过
+diagnostics,2,diagnostics,"retention follows mark order despite late fragments, duplicates and collisions",通过,通过
+diagnostics,3,diagnostics,"rejects corrupt, oversized, mismatched and non-telemetry payloads",通过,通过
+diagnostics,4,diagnostics,requires a fresh signed read for the exact code and refuses replay,通过,通过
+diagnostics,5,diagnostics,"30s before, 5s after, overlapping independent captures",通过,通过
+diagnostics,6,diagnostics,"overflow, sampling and early termination are explicit",通过,通过
+diagnostics,7,diagnostics,"legal reversals and recovery do not flag a lane change, duplicates are clues",通过,通过
+diagnostics,8,diagnostics,"stalled motion, reverse, divergence, long frame, invalid movement and bounded triggers",通过,通过
+diagnostics,9,diagnostics,only safe optional notes survive,通过,通过
+diagnostics,10,diagnostics,"failing observers do not affect step, event order or game callbacks",通过,通过
+diagnostics,11,diagnostics,"authority contacts, buffer lifecycle and trimmed replay preserve physics",通过,通过
+diagnostics,12,diagnostics,"missing, discontinuous, incompatible archives do not produce a match",通过,通过
+diagnostics,13,diagnostics,archives cannot introduce free text or credentials from a peer,通过,通过
+diagnostics,14,diagnostics,pre-mark draft survives separately from final rows,通过,通过
+diagnostics,15,diagnostics,fragment collection rejects out of order and oversized input,通过,通过

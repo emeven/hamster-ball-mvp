@@ -1,0 +1,17 @@
+录像包,字节,SHA256,批次和场景
+F1-video-01.zip,8080794,473916f25d16e5cd52f7d49fe097ee485cfeeada887ff30da49803024a7dd0ce,additional/stable-50-AB-B / baseline/low-500-AB-A
+F1-video-02.zip,7933569,d4454cc92e72e409638807bdd5ba470591a455839846668b29749ad55b77adcb,baseline/low-600-AB-A / browser/frame-220-A-A
+F1-video-03.zip,8307495,03fc1fe7aca11e768e0fc4eb86f7f27cd7358442658575e9c24eb2c703f30795,browser/high-500-AB-A / browser/high-600-AB-B
+F1-video-04.zip,8210357,b1a2b8fd4993b08e23562523daf216d349eee3a55a621948c932baadf6b3d687,browser/low-500-A-A / browser/low-500-AB-B
+F1-video-05.zip,8304863,0d081948e3c64e0e7d84d50a0b7a2057b488bc72734c7a13bfbcf682e3f4a37d,browser/low-500-B-B / browser/low-600-A-B
+F1-video-06.zip,8271535,9841391945f1c4e66dc0c736e29bc7b3d6f238ed492c78451a6fa884a017f211,browser/low-600-AB-B / browser/low-600-B-A
+F1-video-07.zip,8931745,9adcb7d61b4abbc836f492cda6fb7050b37587a1f6a345864f13f5dd2f1c0fbe,browser/reconnect-220-B-B / browser/stable-110-AB-A
+F1-video-08.zip,8305357,cf6cced9ac4ef2150b3d2713dc332866c09dcfcfdeecd0daa701b116bb95c249,browser/stable-250-AB-B / browser/stable-300-AB-A
+F1-video-09.zip,8260616,b1ce1c9af92935e82d07753db2c23e473ffc7935bc37ddc97cecd50ca16a06fa,first-fix/low-500-AB-A / first-fix/low-600-AB-A
+F1-video-10.zip,5387861,7c3c73f8b13be3cffe4b511a4852bfabadd282b8e971f521e367280a0b233bce,first-fix/reconnect-220-B-B
+F1-video-11.zip,5375440,0d368f790961dd7bc778839a26182d5b01d39138b54335cc40991e9d06415ba6,reconnect-final/reconnect-220-B-B
+F1-video-12.zip,9670400,8cc3a3633a72f6036616f70ff694765075393085efc93709a561fb1c75b92686,rerun/freeze-1000-AB-A / rerun/low-500-AB-A
+F1-video-13.zip,9358895,4ac6f0ac44042d8d066bb4b6c5551c0e30649afbfe09562194fa3957706ec5b0,rerun/low-600-AB-B / rerun/reconnect-220-B-B
+F1-video-14.zip,8252262,183b10539190b6bc57a79693f282f21f5603416bc83c4359b3611f3154bc4fd8,supplement/high-500-AB-A / supplement/low-500-A-B
+F1-video-15.zip,8305704,7a1b60c5c93bbccc8d526c1fe4114746116a9ff69e81d14e5b4925a29031c4fa,supplement/low-500-B-A / supplement/low-600-A-A
+F1-video-16.zip,8150320,749d867b9c7f9bbb04d642e4476bddfdcc164c6527d0fc947f97106acd011a61,supplement/low-600-B-B / supplement/stable-50-AB-B

@@ -29,29 +29,31 @@ with sync_playwright() as pw:
           const {createState}=await import('./shared/sim/index.mjs');
           const canvas=document.querySelector('canvas');
           const view=createView(canvas);
-          window.draw=(patch={})=>{
+          window.draw=(patch={},dt)=>{
             const state=Object.assign(createState('drill'),patch);
-            view.render(state);
+            view.render(state,dt);
             return {...view.projection(),pixels:[canvas.width,canvas.height]};
           };
           draw();
         }""")
         p.wait_for_selector('[data-cast="2"]',state='attached')
+        p.wait_for_selector('[data-mall="a3e"]',state='attached')
         result=p.evaluate("""async()=>{
           const frames=[];
           const gl=document.querySelector('canvas').getContext('webgl2');
           const sample=new Uint8Array(4);
           let last;
-          for(let i=0;i<36;i++){
+          const initial=[gl.canvas.width,gl.canvas.height];
+          for(let i=0;i<54;i++){
             const now=await new Promise(requestAnimationFrame);
-            if(i>=6) frames.push(now-last);
+            if(i>=24) frames.push(now-last);
+            draw({t:i*16.67,s:i*.133},(now-last)/1000);
             last=now;
-            draw({t:i*16.67,s:i*.133});
             // Force submission to finish in this diagnostic only.
             gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,sample);
           }
           frames.sort((a,b)=>a-b);
-          return {frames:frames.length,p50:frames[14],p95:frames[28],...draw()};
+          return {initial,frames:frames.length,p50:frames[14],p95:frames[28],...draw()};
         }""")
         print(label,result,flush=True)
         (out/(label+'.json')).write_text(json.dumps(result))
@@ -67,6 +69,10 @@ with sync_playwright() as pw:
               return document.querySelector('canvas').toDataURL();
             }""",state)
             (out/(label+'-'+clip+'.png')).write_bytes(base64.b64decode(data.split(',')[1]))
+        for x in [-1.25,1.25]:
+            sample=p.evaluate('x=>draw({x,t:8300,s:67.87,mode:"full"})',x)
+            if label=='mobile':
+                assert abs(sample['ballX']-w/2)<2,sample
         assert not errors,errors
         p.close()
     b.close()

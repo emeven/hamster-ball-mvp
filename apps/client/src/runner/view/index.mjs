@@ -151,18 +151,33 @@ export function createView(canvas,invalidate=()=>{}){
   }
 
   let width=0,height=0,tilt=0,compact=false;
+  let slow=0,samples=0,reduced=false;
   function render(state,dt=1/60,panel=null,won=false){
     if(!state) return;
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!(w&&h)) return;
+    // One downgrade per session. Never feed frame times back into the game,
+    // or resize repeatedly when performance hovers around the threshold.
+    if(panel || document.hidden || !mall){
+      samples=slow=0;
+    } else if(!reduced){
+      if(dt>.036) slow++;
+      if(++samples===16){
+        if(slow>=12){
+          reduced=true;
+          width=0;
+        }
+        samples=slow=0;
+      }
+    }
     if(width!==w||height!==h){
       width=w; height=h;
       // Keep the camera and HUD in CSS pixels. Limit multisample work on touch devices.
       const touch=window.matchMedia('(pointer:coarse)').matches;
       compact=touch || w<h;
-      renderer.setPixelRatio(Math.min(touch?1.25:1.65,devicePixelRatio,
-        Math.sqrt((touch?780000:1450000)/(w*h))));
-      renderer.setSize(w,h,false);
+      const ratio=Math.min(touch?1.25:1.65,devicePixelRatio,
+        Math.sqrt((touch?780000:1450000)/(w*h)));
+      renderer.setDrawingBufferSize(w,h,reduced?ratio*.72:ratio);
       camera.aspect=w/h;
     }
     const {x,y,s,t,hp,gap,maxGap,vx,pose,hitAt,landAt,crouchAt}=state;
@@ -205,7 +220,7 @@ export function createView(canvas,invalidate=()=>{}){
     // In portrait, converge the view on the fork ahead. Keep the ball centred
     // while shifting the vanishing point, without changing the vertical FOV.
     const yaw=mall && !panel ? Math.atan2(x,6+distance)*clamp((.74-camera.aspect)*5) : 0;
-    camera.position.set(x*follow-distance*Math.tan(yaw),1.61+.15*y,distance);
+    camera.position.set(x*follow+distance*Math.tan(yaw),1.61+.15*y,distance);
     camera.rotation.set(-.293+.047*u,yaw,0,'YXZ');
     if(won && mall){
       // After confirmation, look back from outside the exit at the blocked cart.

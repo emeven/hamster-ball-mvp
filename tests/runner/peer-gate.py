@@ -41,9 +41,22 @@ with sync_playwright() as pw:
     for page in [a,b]:
         page.wait_for_function('framesSeen.at(-1)?.predicted.t>=7600')
     reports = [p.evaluate("""async ()=>{
-      const {getRows}=await import('./shared/levels/index.mjs')
+      const {getRows,distanceAt}=await import('./shared/levels/index.mjs')
       const r=squeakReport()
+      // Compare rendered travel to the unmodified course over 200 ms of
+      // live game time, including the jump's arrival and landing.
+      const rates=[]
+      const sample=framesSeen.map(f=>f.display).filter(f=>f.t>=3800 && f.t<=7400)
+      const lag=sample[0].t-sample[0].roadT
+      for(let i=0,j=0;i<sample.length;i++){
+        const a=sample[i]
+        while(j<sample.length && sample[j].t-a.t<200) j++
+        if(j===sample.length) break
+        const b=sample[j]
+        rates.push((b.s-a.s)/(distanceAt(b.t-lag)-distanceAt(a.t-lag)))
+      }
       return {gate:getRows()[1],role:r.info.role,metrics:r.metrics,events:r.events,inputs:r.inputs,
+        rates:[Math.min(...rates),Math.max(...rates)],
         frames:framesSeen.map(f=>f.display),hp:r.state.hp,x:r.state.x}
     }""") for p in [a,b]]
     browser.close()
@@ -65,10 +78,11 @@ for report in reports:
     print(report['role'], 'RTT',round(report['metrics']['rtt']), 'wait',report['metrics']['waitMs'],
           "first contact",round(crossing[0]["t"]-gate["at"]) if crossing else None, "clearance samples",
           [round(f['y'],2) for f in crossing],'turn frames',list(map(len,turns)),
-          'local ms',round(report['metrics']['localP95']))
+          'local ms',round(report['metrics']['localP95']), 'road speed range',report['rates'])
     assert (report['hp'],report['x'],report['metrics']['rejected'])==(5,0,0), (
         report['hp'],report['x'],report['metrics']['rejected'])
     assert all(f['hp']==5 and f['hitAt']<0 for f in frames)
+    assert all(.99<=ratio<=1.01 for ratio in report["rates"])
     assert crossing and all(f['y']>.55 for f in crossing)
     for i,xs in enumerate(turns):
         assert len(xs)>=3 and xs==sorted(xs,reverse=bool(i))

@@ -337,13 +337,22 @@ export function attachRunner(httpServer) {
           return ws.close(1008);
         }
         room = rooms.get(m.code);
-        if (!m.token && ((room && m.intent==='create') || (!room && m.intent==='join'))) {
-          send(ws,{type:'error',message:room?'房间号已占用，请重新创建':'房间不存在，请核对房间号'});
-          return ws.close(1008);
-        }
-        if (!room && !m.token && rooms.size < 256) {
-          room = new Room(m);
-          rooms.set(m.code,room);
+        // Resolve and claim the seat in one synchronous turn. Fresh invitations
+        // may replace a fully offline run, but reconnects never create a room.
+        if (!m.token) {
+          const empty = room && !room.seats.some(s=>s.ws);
+          if (room && m.intent==='create') {
+            send(ws,{type:'error',message:'房间号已占用，请重新创建'});
+            return ws.close(1008);
+          }
+          if (!room || empty) {
+            if (!room && rooms.size >= 256) {
+              send(ws,{type:'error',message:'房间数量已达上限，请稍后再试'});
+              return ws.close(1008);
+            }
+            room = new Room(m);
+            rooms.set(m.code,room);
+          }
         }
         seat = room?.join(ws,m.token);
         if (!seat) {

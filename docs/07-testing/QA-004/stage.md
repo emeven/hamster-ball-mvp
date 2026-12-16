@@ -7,6 +7,7 @@
 |e65d23f · dep-dch8rruq1p3s738h5e1g|复用 [#54](https://github.com/emeven/hamster-ball-mvp/pull/54)。BUG-004 主流程、服务端双向拒绝、取消、重试与测试服完整乙路线通过。保留断线首次等待超时和本地 12 组首损。|
 |e17cf49 · dep-dch91o6c6qcc73burkc0|已被后续版本替换，未在该部署单独实测。对比提交确认服务端、恢复脚本、保护界面和主入口在下一版保留。旧模型不追认。|
 |[c3c9c01](https://github.com/emeven/hamster-ball-mvp/commit/c3c9c018e0684819d979a464ff1bbb1880bc4d30) · dep-dch95m6k1f9s739m1of0|线上入口、main、net、protection、view 的三份模块和两个 GLB 共 9 件逐字节比对一致。服务端版本按 Render live 元数据。|
+|24fc1f2 → 028ef70 → [e5e3272](e5e3272.md) · dep-dchb97etlv9c738jrdd0|仅末版独立实测。测试服满耐久，双端重连通过。切网首次回中仍迟拒，离线保护缺图，暂不放行。|
 
 ## 测试服与本地隔离
 

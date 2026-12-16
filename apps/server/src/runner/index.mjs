@@ -71,7 +71,9 @@ export class Room {
 
   snap() {
     const {round,start,phase,state,tick,eventId,waitMs,ack,last,pending,executedAt} = this;
-    return {type:'snap',...this.net.fields(),round,start,phase,state,tick,eventId,waitMs,ack,last,pending,executedAt,now:clock()};
+    const unstable=phase==='paused' ? this.seats.filter(s=>!s.ws || !s.link?.aligned ||
+      !s.link.stable(clock())).map(s=>s.role).join('') : undefined;
+    return {type:'snap',unstable,...this.net.fields(),round,start,phase,state,tick,eventId,waitMs,ack,last,pending,executedAt,now:clock()};
   }
 
   notify() {

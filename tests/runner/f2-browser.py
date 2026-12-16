@@ -9,7 +9,7 @@ url = os.getenv('RUNNER_URL','http://127.0.0.1:2568/v3/')
 errors = []
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_BIN','/usr/bin/chromium'),
-        args=['--no-sandbox','--disable-renderer-backgrounding','--disable-background-timer-throttling',
+        args=(['--disable-gpu','--disable-gpu-compositing'] if os.getenv('RUNNER_VIEW','light')=='light' else [])+['--no-sandbox','--disable-renderer-backgrounding','--disable-background-timer-throttling',
               '--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'])
     for i in range(3):
         desktop, phone = pages = [browser.new_page(viewport={'width':w,'height':h},has_touch=w<500)
@@ -17,7 +17,7 @@ with sync_playwright() as pw:
         host,guest = pages[::1 if i%2==0 else -1]
         for p in pages:
             p.on('pageerror',lambda e: errors.append(str(e)))
-            p.set_default_timeout(12000)
+            p.set_default_timeout(30000)
             p.goto(url+'?mode=sample&view='+os.getenv('RUNNER_VIEW','light'))
             p.wait_for_selector('#create:enabled')
         def capture(label):

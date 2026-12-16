@@ -260,6 +260,10 @@ export function connect({
           recordNetwork('planAck',{version:planAck})
         }
       }
+      if (info.phase==='paused' && msg.unstable!==info.unstable) {
+        info={...info,unstable:msg.unstable}
+        onChange({...info})
+      }
       if (msg.weak!==info.weak) {
         info = {...info,weak:msg.weak}
         recordNetwork('weak',{weak:msg.weak})
@@ -339,7 +343,12 @@ export function connect({
       clearInterval(timer)
       if (stopped) return
       if (event.code === 4001) return fail("座位已在另一页面恢复")
-      if (++retries > 8) return fail('连接中断，请重新加入房间')
+      if (++retries > 8) {
+        if (!token || !['running','paused'].includes(info.phase)) return fail('连接中断，请重新加入房间')
+        info={...info,phase:'paused',plan:null,message:'等待手动重连'}
+        onChange({...info})
+        return
+      }
       residual = previous = lastDraw = lastSubmitted = null
       pending.clear()
       clock = base.t
@@ -465,7 +474,14 @@ export function connect({
     ready:()=>lobby('ready'),
     cancelReady:()=>lobby('cancelReady'),
     swap:()=>lobby('swap'),
-    reconnect:()=>{ if (info.phase==='paused') socket?.close() },
+    reconnect:()=>{
+      if (info.phase!=='paused' || stopped) return
+      if (socket?.readyState===3) {
+        clearTimeout(retry)
+        retries=0
+        open()
+      } else if (socket?.readyState===1) socket.close()
+    },
     send,close,frame,submitted,metrics,
     report:()=>structuredClone({info,timeline,metrics:metrics(),inputs,events,state:base,layout,corrections})
   }

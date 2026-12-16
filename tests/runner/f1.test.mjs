@@ -405,3 +405,61 @@ test('D4 client requires matching baseline and commit, discards old forwards, AC
   assert.equal(sent.at(-1).at,900);
   assert.equal(sent.filter(m=>m.type==='input').length,2);
 });
+
+test('D4 alternating 260/340 ms RTT during pause can negotiate without clearing the other seat',t=>{
+  const {room,move,peers,now}=fixture(t,{mode:'drill',rtt:260});
+  move(500);
+  room.net.pause('timeout',now());
+  const frozen=structuredClone(room.state);
+  for(let i=0;i<60 && room.phase==='paused';i++){
+    peers.B.rtt=i%2 ? 260:340;
+    move(250);
+    if(room.phase==='paused')assert.deepEqual(room.state,frozen);
+  }
+  assert.equal(room.phase,'running');
+  assert.equal(room.net.generation,1);
+  assert.ok(room.waitMs>=220 && room.waitMs<=400);
+});
+
+test('D4 a missing probe from A does not mark a healthy teammate unstable',t=>{
+  const {room,move,peers,now}=fixture(t,{mode:'drill'});
+  move(500);
+  peers.A.replies=false;
+  room.net.pause('timeout',now());
+  assert.equal(room.snap().unstable,'');
+  move(1800);
+  assert.equal(room.snap().unstable,'A');
+  peers.A.replies=true;
+  move(8500);
+  assert.equal(room.phase,'running');
+});
+
+test('D3 a lost probe triggers an early retry without freezing play',t=>{
+  const {room,move,peers,wire}=fixture(t,{mode:'drill'});
+  move(500);
+  peers.B.replies=false;
+  move(550);
+  peers.B.replies=true;
+  move(400);
+  assert.ok(wire.some(m=>m.type==='recalibrate' && m.to==='B'));
+  move(3000);
+  assert.equal(room.net.generation,0);
+});
+
+test('D2 repeated over-cap RTT reduces only that peer’s periodic snapshots, then restores them',t=>{
+  const {room,move,peers,wire}=fixture(t,{mode:'drill',rtt:900,affected:'A'});
+  const measure=()=>{
+    wire.length=0;
+    move(1000);
+    return ['A','B'].map(role=>wire.filter(m=>m.to===role && m.type==='snap').length);
+  };
+  move(3050); // sample away from a floating-point tick boundary
+  const [a,b]=measure();
+  assert.equal(a,10);
+  assert.ok(b>=30);
+  assert.equal(room.waitMs,400);
+  assert.equal(room.net.generation,0);
+  peers.A.rtt=220;
+  move(4500);
+  assert.ok(measure()[0]>=30);
+});

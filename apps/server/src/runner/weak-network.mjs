@@ -10,6 +10,7 @@ export class Link {
   late = [];
   next = 0;
   fastUntil = 0;
+  thinUntil = 0;
 
   action(now, lateMs) {
     if (lateMs == null) {
@@ -32,6 +33,15 @@ export class Link {
     const median = (offsets[mid]+offsets[(offsets.length-1)>>1])/2;
     return Math.abs(latest.offset-median)<=cfg.deviation &&
       window.slice(-cfg.uplinks).every(s=>s.up>=0 && s.up+cfg.uplinkMargin<=budget);
+  }
+
+  // A new baseline and the 3 s observation window are not link failures.
+  // Report a role only when probes provide evidence of a problem.
+  impaired(now,budget) {
+    if (this.first == null) return false;
+    if (now-(this.last ?? this.first)>cfg.fresh) return true;
+    if (this.samples.length<cfg.uplinks) return false;
+    return !this.quality(now,budget);
   }
 
   stable(now) {
@@ -113,7 +123,11 @@ export class Network {
     const rtt = now-m.at;
     if (rtt>=cfg.timeout) return r.log.add('PROBE_TIMEOUT',{role:seat.role,id:m.id,rtt});
     if (!Number.isFinite(m.local) || !Number.isFinite(m.corrected)) return;
-    const sample = {time:now,rtt,offset:m.at+rtt/2-m.local,up:now-m.corrected};
+    // Quantized browser clocks can make sub-ms local round trips appear
+    // slightly negative. Keep the real quality limits for all other samples.
+    const up = now-m.corrected;
+    const sample = {time:now,rtt,offset:m.at+rtt/2-m.local,
+      up:rtt<2 && up<0 && up>-1 ? 0 : up};
     r.log.add('PROBE',{...sample,role:seat.role,id:m.id,generation:this.generation});
     if (r.phase==='running' && now-(l.last ?? l.first)>=cfg.timeout) return this.pause('timeout',now);
     if (now-l.last>cfg.fresh) l.goodSince = undefined;
@@ -125,9 +139,24 @@ export class Network {
       if (now-l.over<=cfg.pair) {
         const recent = l.samples.filter(s=>now-s.time<=cfg.pair).slice(-cfg.recent);
         this.raise(seat,now,p95(recent)/2+cfg.reserve,'rtt');
+        // Thin only routine snapshots to this peer when even the maximum
+        // budget cannot cover repeated RTT samples. Never defer inputs or ACKs.
+        if (rtt/2+cfg.margin>cfg.cap && recent.filter(s=>s.rtt/2+cfg.margin>cfg.cap).length>=2)
+          l.thinUntil=now+cfg.stable;
       }
       l.over = now;
     } else l.over = undefined;
+    // P95 sees intermittent spikes that the running consecutive-pair rule
+    // cannot catch. Negotiate headroom while frozen, never relax resume checks.
+    if (r.phase==='paused' && r.waitMs<cfg.cap &&
+        (rtt/2+cfg.margin>r.waitMs || sample.up+cfg.uplinkMargin>r.waitMs)) {
+      const recent=l.samples.filter(s=>now-s.time<=cfg.pair).slice(-cfg.recent);
+      const over=recent.filter(s=>s.rtt/2+cfg.margin>r.waitMs || s.up+cfg.uplinkMargin>r.waitMs);
+      if (over.length>=2) {
+        const target=Math.max(p95(recent)/2+cfg.reserve,...over.map(s=>s.up+cfg.uplinkMargin));
+        this.raise(seat,now,target,'recovery');
+      }
+    }
     if (!l.quality(now,r.waitMs)) {
       l.goodSince = undefined;
       if (this.plan) this.cancel('quality',now);
@@ -194,13 +223,17 @@ export class Network {
         r.log.add('PROBE_TIMEOUT',{role:s.role,id,at,now});
       }
       if (!paused && now-(l.last ?? l.first)>=cfg.timeout) return this.pause('timeout',now);
+      // Send another probe before the two-second deadline after a missed
+      // reply. Do not change the timeout, in-flight bound or late counters.
+      if (!paused && now-(l.last ?? l.first)>=cfg.fresh && now>=l.fastUntil)
+        this.burst(s,now);
       if (now>=l.next && l.flights.size<cfg.inFlight) {
         const id = ++this.serial;
         l.first ??= now;
         l.next = now+(paused || this.weak || now<l.fastUntil ? cfg.fast : cfg.regular);
         l.flights.set(id,now);
         this.send(s.ws,{type:'probe',id,at:now,role:s.role,round:r.round,generation:this.generation});
-        if (paused || this.weak) this.send(s.ws,r.snap());
+        if (paused || (this.weak && now>=l.thinUntil)) this.send(s.ws,r.snap());
       }
       if (now-l.last>cfg.fresh || (this.plan && !l.quality(now,r.waitMs))) l.goodSince = undefined;
       if (!l.stable(now) || (paused && !l.aligned)) ready = false;

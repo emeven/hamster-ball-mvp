@@ -371,3 +371,73 @@ test('BUG-002 400 ms link plus three uplink bursts, resume and a truly sealed ed
   assert.deepEqual(b.messages.filter(m=>m.type==='event' && m.event.type==='steer').map(m=>m.event.target),[-1,0,1]);
   assert.equal(b.messages.findLast(m=>m.type==='snap').state.x,1.25);
 });
+
+for (const release of ['leave','close','countdown','empty']) test('lobby seat release: '+release, async t=>{
+  const {url}=await fixture(t);
+  const code='001234', mode='sample';
+  const open=intent=>openPeer(url,{code,mode,intent});
+  const a=await open('create'), b=await open('join');
+  await until(()=>a.info().players===2,'pair');
+  const ready=p=>p.send({type:'ready',round:0,requestId:1,revision:p.info().revision,layout:p.info().layout});
+  ready(a);
+  await until(()=>a.info().ready,'ready');
+  if(release==='countdown'){
+    ready(b);
+    await until(()=>b.info().phase==='countdown','countdown');
+  }
+  const close=async(p,explicit=false)=>{
+    const done=once(p.ws,'close');
+    if(explicit)p.send({type:'leave'});
+    else p.ws.close();
+    await done;
+  };
+  const rejected=async(token,pattern)=>{
+    const ws=new WebSocket(url);
+    await once(ws,'open');
+    const reply=once(ws,'message');
+    ws.send(JSON.stringify({type:'join',code,token,intent:'join'}));
+    assert.match(JSON.parse((await reply)[0].data).message,pattern);
+  };
+  await rejected(undefined,/已满/);
+  await close(b,release==='leave');
+  await until(()=>a.info().players===1,'free slot');
+  assert.equal(a.info().ready,false);
+  assert.equal(a.info().phase,'waiting');
+  if(release==='empty'){
+    await close(a);
+    await rejected(undefined,/不存在|已失效/);
+    const fresh=await open('create');
+    assert.equal(fresh.info().players,1);
+    return;
+  }
+  const c=await open('join');
+  assert.equal(c.info().role,b.info().role);
+  assert.notEqual(c.info().token,b.info().token);
+  await rejected(b.info().token,/过期/);
+  await until(()=>a.info().players===2,'replacement');
+  assert.equal(a.info().otherReady,false);
+  assert.equal(c.info().phase,'waiting');
+  await close(a,true);
+  await until(()=>c.info().players===1,'owner left');
+  assert.equal((await open('join')).info().role,a.info().role);
+});
+
+test('frozen run reserves the offline seat until explicit exit', async t=>{
+  const {url}=await fixture(t);
+  const code='012007';
+  const a=await openPeer(url,{code,intent:'create'}), b=await openPeer(url,{code,intent:'join'});
+  await until(()=>a.info().players===2,'pair');
+  for(const p of [a,b])p.send({type:'ready',requestId:1,revision:p.info().revision,round:0,layout:p.info().layout});
+  await until(()=>b.info().phase==='running','start');
+  b.ws.close();
+  await until(()=>a.info().phase==='paused','freeze');
+  const third=new WebSocket(url);
+  await once(third,'open');
+  const reply=once(third,'message');
+  third.send(JSON.stringify({type:'join',code,intent:'join'}));
+  assert.match(JSON.parse((await reply)[0].data).message,/等待原队友重连/);
+  assert.equal(a.info().phase,'paused');
+  a.send({type:'leave'});
+  await once(a.ws,'close');
+  assert.equal((await openPeer(url,{code,intent:'create'})).info().players,1);
+});

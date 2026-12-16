@@ -71,9 +71,10 @@ export class Room {
 
   snap() {
     const {round,start,phase,state,tick,eventId,waitMs,ack,last,pending,executedAt} = this;
-    const unstable=phase==='paused' ? this.seats.filter(s=>!s.ws || !s.link?.aligned ||
-      !s.link.stable(clock())).map(s=>s.role).join('') : undefined;
-    return {type:'snap',unstable,...this.net.fields(),round,start,phase,state,tick,eventId,waitMs,ack,last,pending,executedAt,now:clock()};
+    const now=clock();
+    const unstable=phase==='paused' ? this.seats.filter(s=>!s.ws ||
+      s.link?.impaired(now,waitMs)).map(s=>s.role).join('') : undefined;
+    return {type:'snap',unstable,...this.net.fields(),round,start,phase,state,tick,eventId,waitMs,ack,last,pending,executedAt,now};
   }
 
   notify() {
@@ -266,7 +267,13 @@ export class Room {
         return this.notify();
       }
     }
-    if ((previous >> 1) !== (this.tick >> 1)) this.broadcast(this.snap());
+    if ((previous >> 1) !== (this.tick >> 1)) {
+      const snap = this.snap();
+      for (const seat of this.seats) {
+        if (now < seat.link.thinUntil && Math.floor(previous/6) === Math.floor(this.tick/6)) continue;
+        send(seat.ws,snap);
+      }
+    }
   }
 }
 

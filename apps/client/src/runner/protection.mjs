@@ -14,13 +14,14 @@ export function protection(root, count, retry, leave) {
     const now=performance.now();
     const late=now-started>=8000;
     const mine=!!info.message || info.unstable?.includes(info.role);
-    const other=info.players<2 || info.unstable?.includes(info.role==='A'?'B':'A');
+    const other=!info.message && (info.players<2 || info.unstable?.includes(info.role==='A'?'B':'A'));
     title.textContent=confirming?'确定退出本局？':now<retrying?'正在重连…':
       now-started<1200?'同步暂停':mine&&other?'双方连接不稳':other?'等待队友恢复':mine?'正在恢复连接':'正在同步进度';
     me.textContent='你 · '+(mine?'恢复中':'已连接');
-    peer.textContent='队友 · '+(other?'恢复中':'已连接');
+    peer.textContent='队友 · '+(info.message?'待确认':other?'恢复中':'已连接');
     me.parentElement.hidden=confirming;
-    note.textContent=confirming?'离开后，本局将结束。':'游戏进度已冻结，连接恢复后一起出发';
+    note.textContent=confirming?'离开后，本局将结束。':now<retrying?'正在重新同步，无需重复点击':
+      !mine&&!other?'正在确认双方进度，完成后自动倒计时':'游戏进度已冻结，连接恢复后自动继续';
     connect.hidden=!confirming && (!late || (!mine && other));
     connect.disabled=!confirming && now<retrying;
     connect.textContent=confirming?'继续等待':now<retrying?'正在重连…':'重新连接';

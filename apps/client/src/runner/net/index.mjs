@@ -38,7 +38,7 @@ export function connect({
 }) {
   let info = {code, role:null, mode, gap, players:0, ready:false, otherReady:false, phase:'connecting', round:0}
   let terminalUpdate, layout, token, socket, stopped = false, retry, retries = 0, timer
-  let start = 0, waitMs = 0, offset = 0, samples = [], lastReceived = 0
+  let start = 0, waitMs = 0, offset = 0, samples = [], lastReceived = 0, lastPong = 0
   let base, seq, eventId, inputs, events, corrections, history, clock, previous, residual, lastDraw
   // Optional drill telemetry. Never include credentials or retain frame logs in a normal session.
   const pose = ({t,x,y,target,lastLane,vx,pose}) => ({t,x,y,target,lastLane,vx,pose})
@@ -128,6 +128,7 @@ export function connect({
       return write({...msg,local:time,corrected:time+offset})
     }
     if (msg.type === 'pong') {
+      if (flights.has(msg.at) && time-msg.at<tuning.timeout) lastPong=time
       flights.delete(msg.at)
       // A historical minimum RTT can describe the opposite link asymmetry.
       // Keep the low-RTT estimator, but bound its lifetime by wall time.
@@ -334,22 +335,26 @@ export function connect({
   function open() {
     aligned = planAck = null
     flights.clear()
-    socket = new WebSocket(url)
+    const current = socket = new WebSocket(url)
     samples = []
-    lastReceived = now()
+    lastPong = lastReceived = now()
     priorProbe = null
     lastSync = -Infinity
-    socket.onopen = () => {
+    let ended = false
+    current.onopen = () => {
+      if (ended || current!==socket || stopped) return
       write({type:'join',intent,code,mode,gap,token,diagnostics:log?true:undefined})
       ping()
     }
-    socket.onmessage = e => { if (!stopped) receive(JSON.parse(e.data)) }
-    socket.onerror = ()=>log?.error('websocket')
-    socket.onclose = event => {
+    current.onmessage = e => { if (!ended && current===socket && !stopped) receive(JSON.parse(e.data)) }
+    current.onerror = ()=>{ if (current===socket) log?.error('websocket') }
+    function disconnected(event) {
+      if (ended || current!==socket) return
+      ended = true
       if (!stopped) log?.offline(pending)
       clearInterval(timer)
       if (stopped) return
-      if (event.code === 4001) return fail("座位已在另一页面恢复")
+      if (event?.code === 4001) return fail("座位已在另一页面恢复")
       if (++retries > 8) {
         if (!token || !['running','paused'].includes(info.phase)) return fail('连接中断，请重新加入房间')
         info={...info,phase:'paused',plan:null,message:'等待手动重连'}
@@ -363,10 +368,15 @@ export function connect({
       onChange({...info})
       retry = setTimeout(open,Math.min(2000,250*retries))
     }
+    current.onclose = disconnected
     timer = setInterval(() => {
+      if (ended || current!==socket || stopped) return
+      // A network change can strand the close handshake without a close event.
+      if (current.readyState>=2) return disconnected()
       if (now()-lastReceived > 5000) {
         log?.error('sync-timeout')
-        socket.close()
+        disconnected()
+        current.close()
       }
       else if (info.phase==='paused' || now()<fastUntil) {
         if (now()-lastProbe>=tuning.fast-1) ping()
@@ -482,12 +492,25 @@ export function connect({
     cancelReady:()=>lobby('cancelReady'),
     swap:()=>lobby('swap'),
     reconnect:()=>{
-      if (info.phase!=='paused' || stopped) return
-      if (socket?.readyState===3) {
-        clearTimeout(retry)
-        retries=0
-        open()
-      } else if (socket?.readyState===1) socket.close()
+      if (info.phase!=='paused' || info.plan || stopped) return
+      const time=now()
+      if (socket?.readyState===1 && time-lastPong<tuning.timeout) {
+        // The transport still works. Ask for fresh proof without dropping
+        // either player's progress towards the shared recovery plan.
+        recordNetwork('retry',{mode:'sync'})
+        aligned=null
+        resample(time)
+        write({type:'sync'})
+        return
+      }
+      if (socket?.readyState===0 && time-lastReceived<tuning.timeout) return
+      recordNetwork('retry',{mode:'reopen'})
+      clearInterval(timer)
+      clearTimeout(retry)
+      retries=0
+      const previousSocket=socket
+      open()
+      previousSocket?.close()
     },
     send,close,frame,submitted,metrics,
     report:()=>structuredClone({info,timeline,metrics:metrics(),inputs,events,state:base,layout,corrections})

@@ -4,6 +4,30 @@
 
 [测试服](https://squeak-out-s1.onrender.com/v3/) · [PC 设计](https://www.figma.com/design/TqKpqKMXe8yvNZ0q6rCr1q/?node-id=2-8) · [手机设计](https://www.figma.com/design/TqKpqKMXe8yvNZ0q6rCr1q/?node-id=2-9) · [UI-001](../../05-ui-ux/UI-001.md) · [操作规格](../../01-game-design/GD-002-Controls.md) · [方案 D 与 GD-004](../QA-003-F1-F2.md) · [BUG-003 原始失败与复跑记录](../QA-003-F1/README.md)
 
+## 同步暂停与双端重连 · 2026-12-16
+
+[实现 PR #65](https://github.com/emeven/hamster-ball-mvp/pull/65) · [工程提交 e5e3272](https://github.com/emeven/hamster-ball-mvp/commit/e5e327207eeda2e2269231c8ea56d71a752ba4e9) · [CI](https://github.com/emeven/hamster-ball-mvp/actions/runs/49838738996) · [双端回归](../../../tests/runner/dual-recovery-browser.py) · [协议回归](../../../tests/runner/f1.test.mjs)
+
+### 证据边界
+
+制作人提供的 028ef70 完整路线样本覆盖开局至追赶失败。服务器 0–842 步回放一致。A、B 各 5 次输入，分别 2 次和 1 次因迟到被拒。服务器有效编号探测的 RTT 中位数分别约 1075 和 724 ms，超过 700 ms 的样本分别为 34/36 和 26/51。A 端两次记录同步超时。等待预算已到 400 ms。记录中没有冻结、重连和恢复计划，不能将下列复现直接归因于这次试玩。未上传原始诊断、房间号及个人信息。
+
+### 变更和边界
+
+- 旧版把尚未积满稳定样本或等待基线确认的双方都算作不稳。现在按座位连接状态、失联时间和实测质量分别提示。本端失联时队友状态待确认。稳定观察期间显示同步进度。
+- 旧版重试会主动关掉仍可往返的连接，重复操作重置观察时间。现有新鲜往返回执时，重新校时、请求权威状态并重发基线确认。真实断开或往返失效才重建连接。关闭握手停滞时主动进入恢复流程，旧连接的延迟回调不再干扰当前连接。
+- 正常对局缺少新回执 1 秒时提前补探。保留原 2 秒超时与同端连续迟拒条件。连续超预算且近 2 秒最近 8 个样本至少两次超过 700 ms、本次也超过时，仅该端常规快照从约 30 Hz 暂降到约 10 Hz，最后一次触发 3 秒后恢复。模拟仍为 60 Hz，双方输入转发、回执、事件、冻结与恢复消息不节流。极端弱网下权威画面刷新间隔会增加，实际跨区收益待测。
+- 冻结后，最近 2 秒同端最新 8 个样本中两次 RTT 半程加 50 ms 或校正上行加 25 ms 超预算可补调档，覆盖交替超限。采用窗口 P95 半程加 100 ms 与超限上行加 25 ms 的较大值，向上取 50 ms 档，最高 400 ms。仅 RTT 小于 2 ms 的本机样本将小于 1 ms 的负上行舍入误差归零。
+- 继续要求连续稳定 3 秒、双方确认同一冻结步和计划、恢复倒计时和服务端唯一提交。若 3 秒窗口 RTT P95 持续超过 700 ms，即使预算到顶也不满足恢复条件。重试不会强制跳过保护。暂停时可记录问题，记录后等待至少 5 秒，保留原设备导出文件。
+
+### 回归
+
+运行 node --test tests/runner/f1.test.mjs。在隔离服务运行 python3 tests/runner/dual-recovery-browser.py，另加 DUAL_OFFLINE=1 重跑，单端使用 python3 tests/runner/protection-browser.py。浏览器测试使用轻量画面、桌面和手机视口。
+
+- 旧版双端中断探测并反复点击，恢复探测后 13.5 秒仍暂停。旧版交替 260/340 ms 且等待 200 ms 时，15 秒内未恢复。修订版两项通过。
+- 双端断网补测发现一端长时间处于关闭中，未收到关闭回调。修复后两端重新联网，原局恢复且首个换道、跳跃均生效。单端脚本曾在点击前按钮消失而超时，原因未确认，保留断言复跑通过。
+- 开发中间版串行回归 89/90，BUG-002 400 ms 重连超时。最终 Node 22 串行 91/91，其中弱网专项 50/50。诊断 15/15、独立边界用例 23/23、构建通过。尚未完成真实双设备、原网络复测和独立放行。
+
 ## 同号组队与分享链接 · 2026-12-16
 
 [实现 PR #63](https://github.com/emeven/hamster-ball-mvp/pull/63) · [工程提交 028ef70](https://github.com/emeven/hamster-ball-mvp/commit/028ef70c896f391784275aaafc54eab3f880d8c3) · [CI](https://github.com/emeven/hamster-ball-mvp/actions/runs/49834362150)

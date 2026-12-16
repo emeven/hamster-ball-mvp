@@ -486,3 +486,37 @@ test('same code: empty paused run replaced on fresh join, old tokens cannot take
   for(const token of old)assert.match((await requestRoom(url,code,{token})).result.message,/过期/);
   assert.equal((await requestRoom(url,code)).result.role,'B');
 });
+
+test('peer relay: single use, read-only, isolated from seats and tied to its primary',async t=>{
+  const {url}=await fixture(t);
+  const code='792315',mode='drill';
+  const a=await openPeer(url,{code,mode,relay:true});
+  const b=await openPeer(url,{code,mode,relay:true});
+  const key=b.info().relayKey;
+  assert.ok(key && key!==b.info().token && key!==a.info().relayKey);
+  async function subscribe(key) {
+    const ws=new WebSocket(url);
+    const closed=once(ws,'close');
+    await once(ws,'open');
+    ws.send(JSON.stringify({type:'relay',code,key}));
+    return {ws,closed};
+  }
+  const invalid=await subscribe(b.info().token);
+  assert.equal((await invalid.closed)[0].code,1008);
+  const feed=await subscribe(key);
+  await sleep(30);
+  const second=await subscribe(key);
+  assert.equal((await second.closed)[0].code,1008);
+  feed.ws.send(JSON.stringify({type:'leave'}));
+  assert.equal((await feed.closed)[0].code,1008);
+  const reuse=await subscribe(key);
+  assert.equal((await reuse.closed)[0].code,1008);
+  b.send({type:'sync'});
+  await until(()=>b.messages.at(-1)?.type==='snap','primary still usable');
+  assert.equal(a.info().players,2);
+  const linked=await subscribe(a.info().relayKey);
+  await sleep(30);
+  a.ws.close();
+  await linked.closed;
+  await until(()=>b.info().players===1,'primary detach');
+});

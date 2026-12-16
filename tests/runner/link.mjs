@@ -5,9 +5,10 @@ import {pathToFileURL} from 'node:url'
 // Preserve TCP ordering (including ping/pong) while varying one-way delay.
 export async function link(port,rtt,share,flip=false) {
   const sockets = new Set()
-  let switched = false
+  let switched = false, primary, heldUntil = 0
   const proxy = net.createServer(client=>{
     const upstream = net.connect(port,'127.0.0.1')
+    primary ??= upstream
     for (const [src,dst] of [[client,upstream],[upstream,client]]) {
       let index = 0
       const queue = []
@@ -26,7 +27,8 @@ export async function link(port,rtt,share,flip=false) {
         const up = switched ? 1-share : share
         const jitter = [0,-2,1,0,-1,2][index++%6]
         const ms = (flip && !switched ? .86 : 1)*rtt*(src===client ? up : 1-up)+jitter
-        queue.push({bytes,due:performance.now()+ms})
+        const due = performance.now()+ms
+        queue.push({bytes,due:src===primary ? Math.max(due,heldUntil) : due})
         if (queue.length===1) setTimeout(flush,ms)
       })
     }
@@ -36,6 +38,8 @@ export async function link(port,rtt,share,flip=false) {
   return {
     url:'ws://127.0.0.1:'+proxy.address().port+'/v3/ws',
     flip:()=>{ switched=true },
+    // Simulate head-of-line blocking on the first connection only.
+    holdDownlink(ms) { heldUntil=performance.now()+ms },
     close() {
       for (const sock of sockets) sock.destroy()
       proxy.close()

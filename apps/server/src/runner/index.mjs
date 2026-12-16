@@ -1,4 +1,5 @@
 // V0.3 isolated, single-process authoritative rooms. Only the server commits events.
+import { tuning } from '../../../../packages/shared/src/runner/weak-network.mjs';
 import { Network, Link } from './weak-network.mjs';
 import { RoomLog } from './diagnostics/index.mjs';
 import { guard } from '../../../../packages/shared/src/runner/diagnostics/index.mjs';
@@ -32,6 +33,12 @@ function send(ws, message) {
   if (ws?.readyState !== WebSocket.OPEN) return;
   if (ws.bufferedAmount > 512 * 1024) return ws.terminate();
   ws.send(JSON.stringify(message));
+}
+
+function detachRelay(seat) {
+  seat.relayKey = null;
+  seat.relay?.close();
+  seat.relay = null;
 }
 
 export class Room {
@@ -84,12 +91,12 @@ export class Room {
     for (const seat of this.seats) {
       send(seat.ws, {type:'info',...this.net.fields(),voided:this.net.voided,code,mode,gap,round,phase,layout,start,waitMs,players,
         revision:this.revision,requestId:seat.requestId,ready:seat.ready, otherReady:this.seats.some(s => s !== seat && s.ready),
-        role:seat.role,token:seat.token,now:clock()});
+        role:seat.role,token:seat.token,relayKey:seat.relayKey,now:clock()});
     }
     this.broadcast(this.snap());
   }
 
-  join(ws, token) {
+  join(ws, token, relay = false) {
     let seat = this.seats.find(s => s.token === token);
     if (!seat) {
       // An offline lobby player may reconnect until someone fills the vacancy.
@@ -103,6 +110,9 @@ export class Room {
       this.seats.push(seat);
     }
     const old = seat.ws;
+    detachRelay(seat);
+    // Per-primary, receive-only capability, distinct from the reconnect token.
+    if (relay) seat.relayKey = randomUUID();
     seat.ws = ws;
     this.revision++;
     seat.requestId = 0;
@@ -123,6 +133,7 @@ export class Room {
   disconnect(seat, leave) {
     this.log.add('DISCONNECT',{role:seat.role,leave});
     this.log.detach(seat);
+    detachRelay(seat);
     seat.ws = null;
     seat.offlineSince = clock();
     for (const s of this.seats) s.ready = false;
@@ -225,10 +236,18 @@ export class Room {
     seat.link.seen = seq;
     this.net.action(seat,wall);
     input.at = seat.lastAt = Math.min(now,at);
+    const previousSeq = this.last[role];
     this.last[role] = seq;
     this.pending.push(input);
     this.pending.sort((a,b) => a.at-b.at);
-    this.broadcast({type:'input',...input});
+    const accepted = {type:'input',...input};
+    this.broadcast(accepted);
+    // Only the validated edge races the snapshot stream. ACKs, collisions,
+    // final results and recovery remain ordered on the primary socket.
+    if (this.waitMs>200 || this.net.weak) {
+      const other = this.seats.find(s=>s!==seat);
+      send(other?.relay,{...accepted,previousSeq});
+    }
     this.receipt(seat,input,'received');
   }
 
@@ -281,26 +300,33 @@ export function attachRunner(httpServer) {
   const wss = new WebSocketServer({server:httpServer,path:PATH,maxPayload:8192});
   const rooms = new Map();
   wss.on('connection', ws => {
-    let room, seat, diagnostic;
+    let room, seat, diagnostic, relayOwner;
     let lastPong = clock(), sentAt = -1, count = 0, since = lastPong;
     // Gateways can answer WS control frames themselves. Keep the heartbeat
     // for liveness, but measure the simulation budget on the game path.
-    let probeAt = -1, sampleRound = -1;
+    let sampleRound = -1;
+    const warmup = new Set();
     function probe() {
-      if (clock()-lastPong > 5000) return ws.terminate();
-      if (ws.readyState !== WebSocket.OPEN || sentAt >= 0) return;
-      sentAt = clock();
-      ws.ping(String(sentAt));
+      const now = clock();
+      if (now-lastPong > 5000) return ws.terminate();
+      if (ws.readyState !== WebSocket.OPEN) return;
+      if (sentAt < 0) {
+        sentAt = now;
+        ws.ping(String(sentAt));
+      }
       if (seat?.ws !== ws || room.phase==='running' || room.phase==='paused') return;
       if (sampleRound!==room.round) {
         // Retain the v1.3 initial warm-up. A retry needs a new sample set.
         if (room.round>1) seat.samples = [];
         sampleRound = room.round;
-        probeAt = -1;
+        warmup.clear();
       }
-      if (probeAt < 0 || sentAt-probeAt > 5000) {
-        probeAt = sentAt;
-        send(ws,{type:'probe',at:probeAt});
+      // During the three-second countdown a slow transport pong must not
+      // suppress application samples needed to select the initial budget.
+      for (const at of warmup) if (now-at>=tuning.timeout) warmup.delete(at);
+      if (warmup.size < (room.phase==='countdown' ? tuning.inFlight : 1)) {
+        warmup.add(now);
+        send(ws,{type:'probe',at:now});
       }
     }
     ws.on('pong', data => {
@@ -319,6 +345,7 @@ export function attachRunner(httpServer) {
     ws.on('close', () => {
       clearTimeout(deadline);
       clearInterval(heartbeat);
+      if (relayOwner?.relay===ws) relayOwner.relay = null;
       depart(false);
     });
     ws.on('message', data => {
@@ -329,7 +356,18 @@ export function attachRunner(httpServer) {
       try { m = JSON.parse(data.toString()); }
       catch { return ws.close(1007,'json'); }
       if (!m || typeof m.type !== 'string') return;
+      if (relayOwner) return ws.close(1008,'receive only');
       if (diagnostic) return room.log.message(diagnostic,ws,m);
+      if (!seat && m.type==='relay') {
+        const candidate = rooms.get(m.code)?.seats.find(s=>s.relayKey && s.relayKey===m.key);
+        if (!candidate || candidate.ws?.readyState!==WebSocket.OPEN || candidate.relay)
+          return ws.close(1008);
+        clearTimeout(deadline);
+        relayOwner = candidate;
+        candidate.relay = ws;
+        candidate.relayKey = null;
+        return;
+      }
       if (!seat && m.type === 'diagConnect') {
         room = rooms.get(m.code);
         diagnostic = room?.log.bind(ws,m.key);
@@ -361,7 +399,7 @@ export function attachRunner(httpServer) {
             rooms.set(m.code,room);
           }
         }
-        seat = room?.join(ws,m.token);
+        seat = room?.join(ws,m.token,m.relay===true);
         if (!seat) {
           const protectedRun = room?.phase==='paused' && room.seats.some(s=>!s.ws);
           send(ws,{type:'error',message:m.token?'重连已过期，请重新加入':
@@ -377,10 +415,9 @@ export function attachRunner(httpServer) {
       if (seat.ws !== ws) return;
       if (m.type === 'probe') {
         if (room.phase==='running' || room.phase==='paused') return room.net.reply(seat,m,now);
-        if (sampleRound!==room.round || probeAt < 0 || m.at !== probeAt) return;
-        seat.samples.push(now-probeAt);
+        if (sampleRound!==room.round || !warmup.delete(m.at) || now-m.at>=tuning.timeout) return;
+        seat.samples.push(now-m.at);
         if (seat.samples.length > 30) seat.samples.shift();
-        probeAt = -1;
         return;
       }
       if (m.type === 'leave') {

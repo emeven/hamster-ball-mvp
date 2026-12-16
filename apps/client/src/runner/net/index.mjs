@@ -37,6 +37,7 @@ export function connect({
   url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + PATH
 }) {
   let info = {code, role:null, mode, gap, players:0, ready:false, otherReady:false, phase:'connecting', round:0}
+  let relay, relayKey
   let terminalUpdate, layout, token, socket, stopped = false, retry, retries = 0, timer
   let start = 0, waitMs = 0, offset = 0, samples = [], lastReceived = 0, lastPong = 0
   let base, seq, eventId, inputs, events, corrections, history, clock, previous, residual, lastDraw
@@ -73,11 +74,41 @@ export function connect({
     log?.write(packet.type,socket.bufferedAmount)
     return true
   }
+  function closeRelay() {
+    relayKey = null
+    const channel = relay
+    relay = null
+    channel?.close()
+  }
+  function openRelay() {
+    if (!relayKey || relay || info.phase!=='running' || (waitMs<=200 && !info.weak)) return
+    const ticket = relayKey
+    relayKey = null
+    let channel
+    try { channel = new WebSocket(url) } catch { return }
+    relay = channel
+    channel.onopen = () => {
+      if (channel===relay) channel.send(JSON.stringify({type:'relay',code,key:ticket}))
+    }
+    channel.onmessage = e => {
+      if (channel!==relay || stopped || socket.readyState!==1) return
+      const msg = JSON.parse(e.data)
+      if (msg.type!=='input' || msg.role===info.role || msg.round!==info.round ||
+          msg.generation!==generation || info.phase!=='running') return
+      // The relay may have attached after the preceding tap. In that case
+      // the primary will deliver both in order, including gaps from rejects.
+      if (msg.previousSeq>sealed[msg.role] && !pending.has(msg.role+msg.previousSeq)) return
+      // This path cannot refresh primary liveness or apply a snapshot.
+      forward(msg,now(),'relay')
+    }
+    channel.onclose = () => { if (channel===relay) relay = null }
+  }
   function close() {
     if (stopped) return
     const sent = write({type:'leave'})
     log?.stop('close')
     stopped = true
+    closeRelay()
     clearTimeout(retry)
     clearInterval(timer)
     // Give the server a chance to process leave before navigation tears down WS.
@@ -115,6 +146,21 @@ export function connect({
     priorProbe = downlink && waitMs > 200 ? samples.at(-1) : null
     samples = []
     ping()
+  }
+  function forward(msg,time,path) {
+    const id = key(msg)
+    const record = records.get(id)
+    if (info.phase!=='running' || msg.seq<=sealed[msg.role] || record?.status==='rejected') return
+    if (msg.role!==info.role && record) return
+    cause = 'forward:' + id
+    pending.set(id,msg)
+    log?.pending(msg,'forward',pending.size,snapshotTick)
+    if (record) record.effectiveAt = msg.at
+    else {
+      const peer = {...msg,peerAt:time,path}
+      inputs.push(peer)
+      records.set(id,peer)
+    }
   }
   function receive(msg) {
     const time = lastReceived = now()
@@ -157,8 +203,9 @@ export function connect({
       if (msg.phase==='running' && msg.generation>0 &&
           (!msg.committed || msg.committed!==msg.planVersion || msg.committed!==planAck)) return
       if (!samples.length && !info.role) offset = msg.now-time
-      const {type, token:seat, layout:serverLayout, start:epoch, waitMs:budget, now:_, ...next} = msg
+      const {type, token:seat, relayKey:offer, layout:serverLayout, start:epoch, waitMs:budget, now:_, ...next} = msg
       token = seat ?? token
+      relayKey = offer ?? relayKey
       retries = 0
       layout = getLayout(next.mode,next.gap)
       if (layout.digest !== serverLayout?.digest) return fail('关卡版本不同，请刷新页面')
@@ -185,6 +232,7 @@ export function connect({
         }
         resample(time)
       }
+      openRelay()
       recordNetwork('phase',{phase:info.phase,plan:info.plan,reason:info.pauseReason,weak:info.weak})
       if (info.phase === 'paused' || info.phase === 'waiting') {
         pending.clear()
@@ -204,6 +252,7 @@ export function connect({
       if (msg.budgetVersion<(info.budgetVersion??0)) return
       waitMs = msg.waitMs
       info = {...info,weak:true,budgetVersion:msg.budgetVersion}
+      openRelay()
       recordNetwork('budget',{old:msg.old,effectiveTick:msg.effectiveTick,reason:msg.reason,version:msg.budgetVersion})
       onChange({...info})
       return
@@ -282,18 +331,7 @@ export function connect({
         onChange({...info})
       }
     } else if (msg.type === 'input') {
-      if (info.phase!=='running' || msg.seq <= sealed[msg.role] || records.get(key(msg))?.status === 'rejected') return
-      cause = 'forward:' + key(msg)
-      const id = key(msg)
-      pending.set(id,msg)
-      log?.pending(msg,'forward',pending.size,snapshotTick)
-      if (!records.has(id)) {
-        const record = {...msg,peerAt:time}
-        inputs.push(record)
-        records.set(id,record)
-      } else {
-        records.get(id).effectiveAt = msg.at
-      }
+      forward(msg,time,'primary')
     } else if (msg.type === 'ack') {
       const record = records.get(key(msg))
       log?.ack(msg,time,pending.size)
@@ -333,6 +371,7 @@ export function connect({
     }
   }
   function open() {
+    closeRelay()
     aligned = planAck = null
     flights.clear()
     const current = socket = new WebSocket(url)
@@ -343,7 +382,7 @@ export function connect({
     let ended = false
     current.onopen = () => {
       if (ended || current!==socket || stopped) return
-      write({type:'join',intent,code,mode,gap,token,diagnostics:log?true:undefined})
+      write({type:'join',intent,code,mode,gap,token,relay:true,diagnostics:log?true:undefined})
       ping()
     }
     current.onmessage = e => { if (!ended && current===socket && !stopped) receive(JSON.parse(e.data)) }
@@ -351,6 +390,7 @@ export function connect({
     function disconnected(event) {
       if (ended || current!==socket) return
       ended = true
+      closeRelay()
       if (!stopped) log?.offline(pending)
       clearInterval(timer)
       if (stopped) return

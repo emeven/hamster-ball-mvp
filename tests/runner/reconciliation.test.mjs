@@ -228,3 +228,21 @@ test('BUG-002 faster downlink invalidates the high RTT clock before the new pong
   assert.equal(client.metrics().offset,180)
   assert.equal(sent.filter(m=>m.type==='input').length,1)
 })
+
+test('peer input: late duplicate cannot repeat a turn, sealed and stale packets stay ignored',t=>{
+  const {client,receive,draw}=fixture(t)
+  const edge={type:'input',role:'B',action:'up',seq:1,at:150}
+  receive(edge)
+  draw(200)
+  receive({...edge,generation:1})
+  receive({...edge,round:0})
+  receive(edge)
+  assert.deepEqual(draw(230).pending,['B1'])
+  const state=createState('drill')
+  step(state,300,[edge])
+  receive({type:'snap',state,start:0,waitMs:50,tick:18,eventId:1,
+    last:{A:0,B:1},ack:{A:0,B:1},pending:[]})
+  receive(edge)
+  assert.deepEqual(draw(310).pending,[])
+  assert.equal(client.report().inputs.length,1)
+})

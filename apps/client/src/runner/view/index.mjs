@@ -217,11 +217,10 @@ export function createView(canvas,invalidate=()=>{}){
     // Fixed per viewport. Leave room for the 1 U jump apex even in portrait,
     // without zooming when an input, correction or hit changes ball height.
     const distance=Math.max(1.8+.48*clamp((.54-camera.aspect)*4),.98/camera.aspect);
-    // In portrait, converge the view on the fork ahead. Keep the ball centred
-    // while shifting the vanishing point, without changing the vertical FOV.
-    const yaw=mall && !panel ? Math.atan2(x,6+distance)*clamp((.74-camera.aspect)*5) : 0;
-    camera.position.set(x*follow+distance*Math.tan(yaw),1.61+.15*y,distance);
-    camera.rotation.set(-.293+.047*u,yaw,0,'YXZ');
+    // Follow the presented ball laterally with a fixed heading. Reset the
+    // finish camera's reverse angle even when restarting in the same view.
+    camera.position.set(x*follow,1.61+.15*y,distance);
+    camera.rotation.set(-.293+.047*u,0,0);
     if(won && mall){
       // After confirmation, look back from outside the exit at the blocked cart.
       const portrait=w<h;

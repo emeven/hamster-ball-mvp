@@ -31,7 +31,7 @@ with sync_playwright() as pw:
           const view=createView(canvas);
           window.draw=(patch={},dt)=>{
             const state=Object.assign(createState('drill'),patch);
-            view.render(state,dt);
+            view.render(state,dt,null,patch.won===true);
             return {...view.projection(),pixels:[canvas.width,canvas.height]};
           };
           draw();
@@ -69,8 +69,13 @@ with sync_playwright() as pw:
               return document.querySelector('canvas').toDataURL();
             }""",state)
             (out/(label+'-'+clip+'.png')).write_bytes(base64.b64decode(data.split(',')[1]))
-        for x in [-1.25,1.25]:
+        # The win shot looks backwards. A restart must restore the original
+        # fixed heading and track the actual ball, including partial turns.
+        p.evaluate('draw({t:100000,s:1105,mode:"full",won:true})')
+        follow=1 if label=='mobile' else .35
+        for x in [0,-.625,-1.25,-.625,0,.625,1.25,.625,0]:
             sample=p.evaluate('x=>draw({x,t:8300,s:67.87,mode:"full"})',x)
+            assert abs(sample['camera'][0]-x*follow)<1e-6,sample
             if label=='mobile':
                 assert abs(sample['ballX']-w/2)<2,sample
         assert not errors,errors

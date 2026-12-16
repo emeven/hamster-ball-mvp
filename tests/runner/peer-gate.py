@@ -43,12 +43,15 @@ with sync_playwright() as pw:
     reports = [p.evaluate("""async ()=>{
       const {getRows}=await import('./shared/levels/index.mjs')
       const r=squeakReport()
-      return {gate:getRows()[1],role:r.info.role,metrics:r.metrics,events:r.events,
+      return {gate:getRows()[1],role:r.info.role,metrics:r.metrics,events:r.events,inputs:r.inputs,
         frames:framesSeen.map(f=>f.display),hp:r.state.hp,x:r.state.x}
     }""") for p in [a,b]]
     browser.close()
 
 host,guest = reports
+print('local edges', [(e['role'],e['action'],round(e['at']),e.get('status'),e.get('reason'))
+                      for r in reports for e in r['inputs'] if 'sentAt' in e],
+      'hits', [e for e in host['events'] if e['type']=='hit'])
 gate = host['gate']
 assert [r['role'] for r in reports]==['A','B']
 assert host['events']==guest['events']
@@ -63,7 +66,8 @@ for report in reports:
           "first contact",round(crossing[0]["t"]-gate["at"]) if crossing else None, "clearance samples",
           [round(f['y'],2) for f in crossing],'turn frames',list(map(len,turns)),
           'local ms',round(report['metrics']['localP95']))
-    assert report['hp']==5 and report['x']==0 and report['metrics']['rejected']==0
+    assert (report['hp'],report['x'],report['metrics']['rejected'])==(5,0,0), (
+        report['hp'],report['x'],report['metrics']['rejected'])
     assert all(f['hp']==5 and f['hitAt']<0 for f in frames)
     assert crossing and all(f['y']>.55 for f in crossing)
     for i,xs in enumerate(turns):

@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {connect} from '../../apps/client/src/runner/net/index.mjs'
 import {createState,step} from '../../packages/shared/src/runner/sim/index.mjs'
-import {getLayout,getRows,getScript} from '../../packages/shared/src/runner/levels/index.mjs'
+import {getLayout,getRows,getScript,distanceAt} from '../../packages/shared/src/runner/levels/index.mjs'
 
 function fixture(t,role,mode,at,waitMs=400) {
   let time=at, socket
@@ -21,8 +21,9 @@ function fixture(t,role,mode,at,waitMs=400) {
   const rx=m=>socket.onmessage({data:JSON.stringify({round:1,...m})})
   socket.onopen()
   rx({type:'info',phase:'running',role,mode,gap:2.7,layout:getLayout(mode),start:0,now:time,waitMs})
-  function snap(until,edges=[],pending=[]) {
+  function snap(until,edges=[],pending=[],hp=5) {
     const state=createState(mode)
+    state.hp=hp
     step(state,until,edges)
     const counts=list=>Object.fromEntries(['A','B'].map(r=>[r,list.filter(e=>e.role===r).at(-1)?.seq??0]))
     rx({type:'snap',state,start:0,waitMs,tick:Math.round(until*.06),eventId:0,
@@ -140,4 +141,66 @@ test('a conflicting sealed target interrupts an in-flight peer turn',t=>{
   assert.equal(draw(560).x,-.5)
   snap(350,[{...edge,action:'right'}])
   assert.equal(draw(570).x,1.25)
+})
+
+// #55624687. Check distance over frame time, not the reported speed field:
+// the old presentation clock produced 0.68x before and 1.4x after receipt.
+for (const [group,lead,transit] of [[2,378,441],[7,158,402]]) {
+  test('A road stays at course speed across a late '+(group===2?'jump':'crouch')+' on the last HP',t=>{
+    const row=getRows().find(r=>r.group===group)
+    const script=getScript('B'), edge=script.find(e=>e.role==='B' && e.at===row.at-300)
+    edge.at=row.at-lead
+    const prior=script.filter(e=>e.at<edge.at)
+    const {snap,draw,forward,frames}=fixture(t,'A','full',row.at-1600,350)
+    let last, seen=false, crossed=0, provisional=false
+    for(let time=row.at-1600;time<row.at+1800;time+=17) {
+      const base=time-560
+      snap(base,base>=edge.at?[...prior,edge]:prior,[],1)
+      if(!seen && time>=edge.at+transit) {
+        forward(edge)
+        seen=true
+      }
+      const d=draw(time)
+      if(last) {
+        const travel=distanceAt(last.roadT+17)-distanceAt(last.roadT)
+        assert.ok(Math.abs(d.s-last.s-travel)<1e-6,'road speed changed at '+time)
+      }
+      if(frames.at(-1).predicted.t<time-1) provisional=true
+      assert.ok(Math.abs(d.t-time)<1e-6)
+      assert.equal(d.hp,1)
+      assert.ok(d.hitAt<0)
+      if(d.s>=row.start-.375 && d.s<=row.end+.375) {
+        crossed++
+        assert.ok(group===2 ? d.y>.55 : d.y+d.height<.5)
+      }
+      last=d
+    }
+    assert.ok(provisional && crossed>=8)
+  })
+}
+
+test('A long frame and a local lane change do not flush the road offset',t=>{
+  const {snap,draw,client}=fixture(t,'A','full',4100,350)
+  snap(3800,[getScript('B')[0]])
+  const first=draw(4250)
+  assert.ok(client.send('left'))
+  const next=draw(4270)
+  assert.ok(next.x<first.x)
+  snap(3930,[getScript('B')[0]])
+  const after=draw(4450)
+  assert.ok(Math.abs(after.roadT-first.roadT-200)<1e-6)
+  assert.ok(Math.abs(after.s-first.s-distanceAt(first.roadT+200)+distanceAt(first.roadT))<1e-6)
+})
+
+test('a fast A downlink cannot drive the road in snapshot-sized bursts',t=>{
+  const {snap,draw}=fixture(t,'A','full',2000,350)
+  snap(1600)
+  let last=draw(2000)
+  for(let at=2010;at<=2600;at+=10) {
+    if(at%50===0) snap(at-350)
+    const d=draw(at)
+    assert.equal(d.roadT-last.roadT,10)
+    assert.ok(Math.abs(d.s-last.s-distanceAt(d.roadT)+distanceAt(last.roadT))<.0001)
+    last=d
+  }
 })

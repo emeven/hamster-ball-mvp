@@ -11,7 +11,8 @@ const p95 = values => values.sort((a,b) => a-b)[Math.ceil(values.length * .95)-1
 
 // Replay an unsealed suffix only. Physics always starts at an authoritative
 // tick. The fractional step belongs to this render, never the following one.
-function replay(base, target, pending, log) {
+function replay(base, target, pending, log, roadT = target) {
+  let road
   const state = structuredClone(base)
   // A snapshot may overtake an unacknowledged edge. Project it at the
   // beginning of this suffix only, without changing the original timestamp
@@ -25,31 +26,48 @@ function replay(base, target, pending, log) {
     const first = i
     while (i < commands.length && commands[i].at <= end) i++
     const batch = commands.slice(first,i)
+    // Sample inside one tick without splitting the prediction's step or
+    // emitting a second set of events. step filters edges beyond roadT.
+    if (!road && roadT<end) {
+      road = structuredClone(state)
+      if (roadT>road.t) step(road, roadT-road.t, batch)
+    }
     const events = step(state, end-state.t, batch)
     log?.step(state,batch,events)
     steps++
   }
-  return { state, steps }
+  return { state, steps, road:road ?? state }
 }
 
-// Only the presentation clock may trail play. A needs a little downlink
-// headroom at vertical gates, but must still steer against the live clock.
-// Build it gradually once the lane is settled, never while approaching a
-// lane choice. Drain it as the peer action plays. No hold or backwards scroll.
-function gateDelay(last, state, waitMs, dt) {
-  const row = getRows(state.mode).find(r => r.end+.375 >= last.display.s)
-  const kind = row?.lanes[state.target+1]
-  const needed = kind==='bar' ? 'crouch' : kind==='low' ? 'jump' : null
-  const waiting = needed && state.pose!==needed && last.display.pose!==needed
-  const approach = waitMs>200 ? 1.25 : .65
-  const near = waiting && !state.vx && row.start-last.display.s < state.speed*approach
-  // A ~600 ms crossing with a 190 ms jump lead needs over 410 ms.
-  // Allow one jitter reserve for presentation only (500 ms hard limit).
-  // On ordinary links a last-moment jump can still arrive a frame late.
-  // Use just the negotiated budget there. Leave the <=120 ms tiers live.
-  const limit = waitMs>200 ? Math.min(500,waitMs+tuning.reserve) : waitMs
-  const goal = near && waitMs>120 ? limit : 0
-  return Math.max(last.delay-dt*.4, Math.min(goal,last.delay+dt*.32))
+// Choose a single presentation offset when play starts. It must not depend
+// on a gate, a predicted hit, or when a peer command happens to arrive.
+// Slower links need room for a late swipe even after the relay forwards it.
+function roadOffset(role, mode, waitMs) {
+  if (role!=='A' || mode==='drill' || waitMs<=120) return 0
+  return waitMs>200 ? Math.min(450,waitMs+tuning.margin) : waitMs-tuning.margin
+}
+
+// A fast downlink can put the newest sealed tick ahead of the display
+// clock. Interpolate the two enclosing snapshots for presentation only,
+// instead of snapping the road to every packet or replaying sealed inputs.
+function sealedRoad(history, t) {
+  const i = history.findLastIndex(s=>s.t<=t)
+  const a = history[i], b = history[i+1]
+  if (!b || a.t===t) return a
+  const u = (t-a.t)/(b.t-a.t)
+  const road = {...a,t}
+  for (const k of ['s','speed','gap','y','height']) road[k] += u*(b[k]-a[k])
+  return road
+}
+
+// Use the road-time pose through an approach and the entire vertical action.
+// In the clear the live running pose can be used again, independently of the
+// road clock. Local steering always uses the live prediction.
+function verticalSample(road, live) {
+  if (road===live || road.pose!=='run' || live.pose!=='run') return road
+  const row = getRows(road.mode)[road.cursor]
+  const kind = row?.lanes[live.target+1]
+  return (kind==='bar' || kind==='low') && row.start-road.s<road.speed*1.25 ? road : live
 }
 
 // Never interpolate into a wall or another lane's obstacle. On a late
@@ -78,7 +96,7 @@ export function connect({
     timeline.push({kind,local:now(),offset,start,waitMs,generation,tick:snapshotTick,...detail})
     if (timeline.length>1024) timeline.shift()
   }
-  let shown, peerTurn
+  let shown, peerTurn, roadLag = 0
   let snapshotTick, cause, sealed, lastSync, lastProbe, drawn, priorProbe
   let replaySteps, correction, syncing, longFrames, lastSubmitted
   const pending = new Map(), records = new Map()
@@ -250,6 +268,7 @@ export function connect({
       log?.info(next,layout,start,waitMs,offset,changed,pending)
       if (changed) reset()
       if (entering) {
+        roadLag = roadOffset(info.role,info.mode,waitMs)
         runningSince = time
         clock = base.t
       }
@@ -482,39 +501,31 @@ export function connect({
     return true
   }
 
-  function present(state, target, fade) {
+  function present(state, target, road, roadT, fade) {
     const time = now()
     const dt = shown ? time-shown.time : 0
     const confirmed = shown && base.hits>shown.display.hits
     const continuous = shown && !confirmed && dt>=0 && dt<150
-    let delay = continuous && info.role==='A' && (shown.delay || waitMs>120) ?
-      Math.max(0,Math.min(target-base.t,gateDelay(shown,state,waitMs,dt),target-shown.display.sampleT)) : 0
-    // Sample road and vertical pose at the SAME instant, using real inputs
-    // only. This second sample never advances the simulation or emits events.
-    let sample = delay>0 ? replay(base,target-delay,pending).state : state
-    if (delay>0 && obstructed(sample,state.x)) {
-      sample = state
-      delay = 0
-    }
+    const sample = verticalSample(road,state)
     const display = {...sample,hp:base.hp,hits:base.hits,status:base.status,reason:base.reason,
       x:state.x+(fade>0 ? residual.dx*fade : 0),vx:state.vx,target:state.target,lastLane:state.lastLane,
-      y:sample.y+(!delay && fade>0 ? residual.dy*fade : 0),
-      t:state.t,sampleT:sample.t,
-      hitAt:confirmed ? state.t : shown?.display.hitAt ?? base.hitAt,
+      y:sample.y+(sample===state && fade>0 ? residual.dy*fade : 0),
+      t:target,sampleT:sample.t,roadT,s:road.s,speed:road.speed,gap:road.gap,
+      hitAt:confirmed ? target : shown?.display.hitAt ?? base.hitAt,
       invulnerableUntil:base.invulnerableUntil}
     // Keep frame timestamps on the live input clock (including diagnostics
     // for local turns). Give vertical animation clips their sampled age.
-    if (delay>0) {
+    if (sample!==state) {
       for (const key of ['jumpAt','dropAt','landAt','crouchAt']) {
-        if (sample[key]>=0) display[key] += state.t-sample.t
+        if (sample[key]>=0) display[key] += target-sample.t
       }
     }
-    // Do not flash, squash, or slow the road on an unsealed collision.
-    // Restore only its visual travel, leaving the full replay untouched.
-    if (sample.hits>base.hits) {
-      const before = replay(base,sample.hitAt,pending).state
-      display.s = before.s+distanceAt(sample.t)-distanceAt(before.t)
-      display.speed = speedAt(sample.t)
+    // A speculative last-HP impact can stop the live replay. Travel still
+    // follows roadT until the server confirms the hit or supplies the jump.
+    if (road.hits>base.hits) {
+      const before = replay(base,road.hitAt,pending).state
+      display.s = before.s+distanceAt(roadT)-distanceAt(before.t)
+      display.speed = speedAt(roadT)
       display.gap = before.gap
     }
     // A forwarded steering edge is ordinary peer motion, not an error in
@@ -533,7 +544,7 @@ export function connect({
         peerTurn = null
       }
     } else peerTurn = null
-    shown = {time,delay,display}
+    shown = {time,display}
     return display
   }
 
@@ -550,7 +561,8 @@ export function connect({
       return shown?.display ?? base
     }
     const began = log && now()
-    const {state,steps} = replay(base,target,pending,log)
+    const roadT = Math.max(history[0]?.t ?? base.t,target-roadLag)
+    const {state,steps,road} = replay(base,target,pending,log,roadT<base.t ? target : roadT)
     replaySteps = steps
     // Compare at the same game time. Only smooth small visual reconciliation,
     // never write it to physics or delay a new local turn.
@@ -569,10 +581,10 @@ export function connect({
     previous = state
     lastDraw = state.t
     const fade = residual && 1-(target-residual.at)/residual.duration
-    const display = present(state,target,fade)
+    const display = present(state,target,roadT<base.t ? sealedRoad(history,roadT) : road,roadT,fade)
     if (typeof trace === 'function') drawn = {round:info.round,role:info.role,time:now(),offset,start,waitMs,snapshotTick,
       pending:[...pending.keys()],base:pose(base),predicted:pose(state),cause,
-      display:{...pose(display),sampleT:display.sampleT,s:display.s,hp:display.hp,hitAt:display.hitAt,height:display.height}}
+      display:{...pose(display),sampleT:display.sampleT,roadT,s:display.s,hp:display.hp,hitAt:display.hitAt,height:display.height}}
     log?.frame(base,state,display,steps,pending,now()-began,offset,socket.bufferedAmount)
     cause = null
     return display

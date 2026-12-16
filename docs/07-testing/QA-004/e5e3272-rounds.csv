@@ -1,0 +1,9 @@
+case,role,phase,t_ms,s_U,hp,hits,event_count,executed,buffered,rejected,paused,retry_running
+route,A,won,100000,1105,5,0,87,38,0,0,0,0
+route,B,won,100000,1105,5,0,87,32,1,0,0,0
+flip,A,won,100065.68,1105,4,1,86,37,0,1,0,0
+flip,B,won,100065.68,1105,4,1,86,32,1,0,0,0
+livefull,B,won,100000,1105,5,0,87,32,1,0,0,1
+livefull,A,won,100000,1105,5,0,87,38,0,0,0,1
+local,B,lost,11634.98,93.808,1,4,8,1,0,0,1,1
+local,A,lost,11634.98,93.808,1,4,8,1,0,0,1,1

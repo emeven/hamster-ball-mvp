@@ -11,6 +11,9 @@ installReader(app);
 app.get('/', (_, res) => res.redirect('/v3/'));
 app.get('/health', (_, res) => res.json({ok:true, service:'squeak-out-runner'}));
 app.use('/v3/three', express.static(dir('../../client/node_modules/three/build/')));
+for(const file of ['loaders/GLTFLoader.js','utils/BufferGeometryUtils.js']) {
+  app.get('/v3/addons/'+file, (_,res)=>res.sendFile(dir('../../client/node_modules/three/examples/jsm/'+file)));
+}
 app.use('/v3/shared', express.static(dir('../../../packages/shared/src/runner/')));
 app.use('/v3', express.static(dir('../../client/src/runner/')));
 const server = http.createServer(app);

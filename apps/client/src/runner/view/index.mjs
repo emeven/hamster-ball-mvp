@@ -74,6 +74,10 @@ export function createView(canvas){
   const ball=new T.Group(), shell=bubble(), mice=[mouse(paint,false),mouse(paint,true)];
   ball.add(shell,...mice.map(m=>m.body));
   scene.add(ball);
+  let disposed=false;
+  import('./assets.mjs').then(m=>m.installAssets(scene,ball,mice,()=>disposed))
+    .then(count=>{canvas.dataset.cast=String(count);})
+    .catch(e=>console.warn('场景使用基础模型',e));
 
   // Decals on the floor avoid per-frame shadow maps on phone GPUs.
   const shade=document.createElement('canvas');
@@ -186,6 +190,7 @@ export function createView(canvas){
     renderer.render(scene,camera);
   }
   function dispose(){
+    disposed=true;
     const assets=new Set([plane,paint,texture,...kinds.map(k=>prototypes[k].geometry)]);
     scene.traverse(m=>{if(m.isMesh){assets.add(m.geometry);assets.add(m.material);}});
     for(const a of assets) a.dispose();

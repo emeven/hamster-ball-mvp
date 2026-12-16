@@ -1,3 +1,4 @@
+import {protection} from './protection.mjs';
 import {localGame} from './local.mjs';
 import {lightView} from './view/light.mjs';
 import {connect} from './net/index.mjs';
@@ -18,18 +19,13 @@ const guide = {
 };
 const seatName = {A:'换道',B:'跳蹲'};
 const fmt = n => Number.isFinite(n) ? Math.round(n)+' ms' : '—';
-const recovery = document.createElement('div');
-recovery.style.cssText = 'position:fixed;top:42%;width:100%;text-align:center;pointer-events:auto';
-for (const [label,action] of [['重新连接',()=>client.reconnect()],['退出房间',()=>$('leave').click()]]) {
-  const button = document.createElement('button');
-  button.textContent = label;
-  button.onclick = action;
-  recovery.append(button);
-}
-recovery.hidden = true;
-$('hud').append(recovery);
+const recovery = protection($('hud'),$('count'),()=>client.reconnect(),()=>$('leave').click());
 $('count').setAttribute('role','status');
 function change(next) {
+  if (info?.phase==='countdown' && next.phase==='running') {
+    $('go').getAnimations().forEach(a=>a.cancel());
+    $('go').animate([{opacity:1,scale:'.7'},{opacity:1,scale:'1.1',offset:.3},{opacity:0,scale:'1.2'}],520);
+  }
   info = next;
   dirty = true;
   const {phase,role,mode,code,players,ready,otherReady} = next;
@@ -74,6 +70,7 @@ function change(next) {
       el.append(hint);
     });
   }
+  $('mark').hidden = !!next.local || !diagnostics;
   $('ready').textContent = ready?'取消准备':done?'原路再来一局':'准备出发';
   $('ready').disabled = !next.local && (players<2 || !role);
   $('ready').classList.toggle('cancel',!!ready);
@@ -91,10 +88,12 @@ function change(next) {
     $('code').value = code;
     $('enter').disabled = !validCode(code);
   }
-  recovery.hidden = phase!=='paused' || !!next.plan;
+  recovery.update(next);
   $('count').style.fontSize = phase==='countdown'?'':'clamp(16px,4vw,28px)';
-  $('count').textContent = phase==='paused' ? '同步暂停 · '+(next.message?'正在重连':'等待队友') :
-    phase==='running' && next.weak ? '弱网 · 正在同步' : '';
+  if (screen==='waiting') $('receipt').append($('leave'));
+  else $('room').append($('leave'));
+  $('net').classList.toggle('poor',!!next.weak);
+
 }
 function join(code,intent='join') {
   $('stats').hidden=true;
@@ -174,7 +173,7 @@ function render(now) {
     $('distance').textContent = Math.floor(fraction*100)+'%';
     $('life').textContent = '♥'.repeat(state.hp)+'♡'.repeat(5-state.hp);
     $('gap').value = state.gap/state.maxGap;
-    if (info.phase==='countdown') $('count').textContent = Math.ceil(state.countdownMs/1000)||'跑！';
+    if (info.phase==='countdown') $('count').textContent = Math.ceil(state.countdownMs/1000)||'出发！';
     if (info.phase==='paused' && info.plan) {
       const seconds = Math.ceil(state.resumeMs/1000);
       $('count').textContent = seconds>3?'同步暂停 · 准备恢复':seconds>0?'恢复倒计时 '+seconds:'等待同步恢复';
@@ -183,6 +182,7 @@ function render(now) {
   }
   if (now>=refresh) {
     refresh = now+250;
+    recovery.tick();
     const m = client?.metrics();
     $('net').textContent = m?'▂▅▇ '+fmt(m.rtt):'性能';
     $('download').hidden = !client;

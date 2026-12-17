@@ -1,6 +1,8 @@
 // All times in ms. 't' orders events in one round, never across local clocks.
 export const VERSION = 1
 export const BUILD = 'V0.3-diag.1'
+export const validReportCode = value=>typeof value==='string' &&
+  /^[A-Z0-9]{16}$/.test(value) && /[A-Z]/.test(value) && /[0-9]/.test(value)
 export const limits = Object.freeze({
   pre:30000, post:5000, grace:2000, active:5, events:6144, frames:2304,
   ttl:60000, chunk:4200, chunks:180, pace:16, raw:8*1024*1024,

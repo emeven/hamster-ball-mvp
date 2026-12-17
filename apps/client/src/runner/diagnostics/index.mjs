@@ -1,4 +1,4 @@
-import {guard,cleanNote} from '@hamster/shared/src/runner/diagnostics/index.mjs'
+import {guard,cleanNote,validReportCode} from '@hamster/shared/src/runner/diagnostics/index.mjs'
 import {Observer} from './observe.mjs'
 
 const $ = id=>document.getElementById(id)
@@ -56,20 +56,21 @@ function list(worker,items) {
     }
     const {reportId,uploaded}=item
     const local='本机 '+label(number)
-    const title=reportId?'服务器 #'+reportId+' · 已收 '+uploaded+'/3':local
+    const current=validReportCode(reportId)
+    const title=current?'问题码 #'+reportId+' · 已收 '+uploaded+'/3':reportId?'旧编号 · 仅本机导出':local
     const uploading=manual && !reportId && !item.unconfirmed && Date.now()-item.created<20000
     row.firstChild.textContent=[title,time(t),role,manual?'手动':'自动 '+clue,
       manual && !reportId?(uploading?'等待上传确认':'未确认上传'):'',
       '本机 '+sources.length+'/3',item.draft?'本端预存':'',sources.map(s=>s==='server'?'服':s.at(-1)).join('')].filter(Boolean).join(' · ')
-    if (reportId && !row.querySelector('.copyReport')) {
+    if (current && !row.querySelector('.copyReport')) {
       const copy=document.createElement('button')
       copy.className='copyReport'
-      copy.textContent='复制编号'
+      copy.textContent='复制问题码'
       copy.onclick=async ()=>{
         try {
           await navigator.clipboard.writeText(reportId)
-          toast('已复制编号 #'+reportId)
-        } catch { toast('服务器编号 #'+reportId,8000) }
+          toast('问题码已复制，请仅发给可信人员')
+        } catch { toast('问题码 #'+reportId,8000) }
       }
       row.append(copy)
     }
@@ -83,7 +84,7 @@ export function setup(view,graphics,hz) {
   worker.onmessage=({data:m})=>{
     if (m.type==='marked') log.capture(m.mark)
     if (m.type==='saved') toast(m.manual?'已记录，正在上传 · '+time(m.t):'自动记录 · 本机 '+label(m.number))
-    if (m.type==='archived') toast((m.count===3?'已上传':'已收到部分记录')+' · 服务器 #'+m.code+' · '+m.count+'/3',8000)
+    if (m.type==='archived') toast((m.count===3?'已上传':'部分上传')+' · 问题码 #'+m.code+' · '+m.count+'/3',8000)
     if (m.type==='unconfirmed') toast('未收到服务器确认，已保留本机记录',5000)
     if (m.type==='list') list(worker,m.list)
     if (m.type==='failure') toast('部分诊断数据无法保存或共享')

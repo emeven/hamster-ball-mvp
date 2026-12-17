@@ -65,6 +65,26 @@ export function createDistricts(mall,scene,data,burst,plane,texture,badge=itemBa
     sprites.set(o.id,sprite);
     root.add(sprite);
   }
+  function install(art) {
+    if(art.seed) {
+      const seeds=batches.get('Seed');
+      seeds.geometry=art.seed.geometry;
+      seeds.material=art.seed.material;
+    }
+    for(const o of pickups.items) {
+      const model=art.model(o.type);
+      if(!model) continue;
+      const old=sprites.get(o.id);
+      old.removeFromParent();
+      old.material.map?.dispose();
+      old.material.dispose();
+      model.name=o.id;
+      model.visible=false;
+      if(o.type==='magnet') model.rotation.z=-14*radians;
+      sprites.set(o.id,model);
+      root.add(model);
+    }
+  }
   const dynamic=new Map(data.dynamic.map(o=>[o.row+':'+o.lane,o]));
   const tile=s=>data.tiles[Math.max(0,Math.min(data.tiles.length-1,Math.floor(s/6)+1))];
   function H(s){
@@ -162,11 +182,14 @@ export function createDistricts(mall,scene,data,burst,plane,texture,badge=itemBa
       }
     }
   }
+  const target=new T.Vector3();
+  let pullTarget;
   function update({s,t,x:ballX,y:ballY,rewards:r},won,compact) {
     root.position.set(0,-H(s),s);
     for(const o of live) o.count=0;
     environment(s,t,r,compact,won);
     hazards(s,t,r);
+    pullTarget=null;
     for(const o of pickups.seeds){
       if(o.s<s-.375) continue;
       if(o.s>s+40) break;
@@ -174,7 +197,13 @@ export function createDistricts(mall,scene,data,burst,plane,texture,badge=itemBa
       if(r.collected[i>>>5]&(1<<(i&31))) continue;
       const pull=r.item==='magnet'?ease(clamp(1-(o.s-s)/3)):0;
       const x=lanes[o.lane];
-      put('Seed',x+pull*(ballX-x),o.s,o.height+(ballY+.42-o.height)*pull,t*.15);
+      const px=x+pull*(ballX-x), py=o.height+(ballY+.42-o.height)*pull;
+      // An overhead seed passes very close to the lens on the way
+      // down from a fork. Keep the next item readable behind it.
+      const size=o.height>1 ? .48+.52*clamp((o.s-s-.55)/1.5) : 1;
+      put('Seed',px,o.s,py,t*.15,size);
+      if(pull && !pullTarget && o.s-s>.52)
+        pullTarget=target.set(px,H(o.s)-H(s)+py,s-o.s);
     }
     for(const o of pickups.items){
       const sprite=sprites.get(o.id);
@@ -183,10 +212,10 @@ export function createDistricts(mall,scene,data,burst,plane,texture,badge=itemBa
     }
     flush(live);
   }
-  return {root,H,update,dynamic,dispose(){
+  return {root,H,update,dynamic,install,get pullTarget(){return pullTarget;},dispose(){
     root.removeFromParent();
     for(const obj of batches.values()) obj.dispose();
-    for(const obj of sprites.values()){obj.material.map?.dispose();obj.material.dispose();}
+    for(const obj of sprites.values()) if(obj.isSprite){obj.material.map?.dispose();obj.material.dispose();}
     ghost.dispose(); mark.dispose(); hint.dispose();
     const materials=new Set();
     for(const o of scene.children){o.geometry.dispose();materials.add(o.material);}

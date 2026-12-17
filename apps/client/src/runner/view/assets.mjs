@@ -43,7 +43,13 @@ export async function installAssets(scene,ball,mice,disposed){
   await Promise.all(catalog.cast.map(async (file,i)=>{
     let gltf;
     try{
-      gltf=await loadAsset('/v3/assets/characters/'+file,disposed);
+      try {
+        gltf=await loadAsset('/v3/assets/art-004/actors/'+file,disposed);
+      } catch(error) {
+        if(disposed()) return;
+        console.warn('增强角色不可用，回退原版',file,error);
+        gltf=await loadAsset('/v3/assets/characters/'+file,disposed);
+      }
       if(disposed()) return release(gltf.scene);
       const next=actor(gltf,i);
       const old=mice[i];

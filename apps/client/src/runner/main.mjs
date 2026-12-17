@@ -24,7 +24,7 @@ const fmt = n => Number.isFinite(n) ? Math.round(n)+' ms' : '—';
 const recovery = protection($('hud'),$('count'),()=>client.reconnect(),()=>$('leave').click());
 $('count').setAttribute('role','status');
 const fx=createFeedback();
-let leaving=false;
+let leaving=false, wonAt;
 function confirmed(e) {
   if(!leaving && info?.phase==='running' && !document.hidden) fx.confirm(e);
 }
@@ -79,6 +79,7 @@ function change(next) {
     if(next.phase==='paused') freeze();
     else if(next.phase!=='running') {
       const done=next.phase==='won'||next.phase==='lost';
+      if(next.phase==='won') wonAt=performance.now();
       const terminal=done?fx.frame(client.authority?.() ?? client.frame()).sounds:[];
       reset();
       if(!leaving && done) finish(next.phase,terminal);
@@ -266,12 +267,14 @@ function render(now) {
   const state = client?.frame() || idle;
   const actual=client?.authority?.() ?? state;
   const running=info?.phase==='running' && !leaving && !document.hidden;
-  const feedback=$('hud').hidden?null:fx.frame(actual);
+  const won=info?.phase==='won' && $('game').dataset.mall==='a3e';
+  const victory=won && now-wonAt<1320;
+  const feedback=won?{victory:Math.max(0,now-wonAt)}:
+    $('hud').hidden?null:fx.frame(actual,info.phase==='paused');
   if(running) mix(actual,feedback);
-  if (dirty || !$('hud').hidden) {
+  if (dirty || victory || !$('hud').hidden) {
     const menu = $('hud').hidden;
     diagnostics?.render();
-    const won=info?.phase==='won' && $('game').dataset.mall==='a3e';
     if(dirty) document.body.classList.toggle('mall-win',won);
     view.render(menu && !won ? idle : state, Math.min(.1,(now-last)/1000),
       menu ? $('panel').getBoundingClientRect() : null,won,feedback);

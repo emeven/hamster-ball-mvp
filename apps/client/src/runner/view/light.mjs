@@ -6,6 +6,16 @@ import {getRows,distanceAt} from '@hamster/shared/src/runner/levels/index.mjs';
 export function lightView(canvas) {
   const c = canvas.getContext('2d',{alpha:false});
   const mint='#087f76', cream='#fff5d8', red='#ed5b34';
+  // Offline projections of the same six GLBs for devices without WebGL.
+  const sheet=new Image();
+  sheet.src=new URL('../art/art-004.webp',import.meta.url).href;
+  const cell={seed:0,magnet:1,double:2,shield:3,mystery:4,bomb:5,open:6};
+  const boxes=new Set(pickups.items.filter(o=>o.type==='mystery').map(o=>o.id));
+  function item(type,x,y,size) {
+    if(!sheet.naturalWidth) return false;
+    c.drawImage(sheet,cell[type]*192,0,192,192,x-size/2,y-size/2,size,size);
+    return true;
+  }
   function box(x,y,w,h,color,r=0) {
     c.fillStyle=color;
     if (!r) return c.fillRect(x,y,w,h);
@@ -79,7 +89,12 @@ export function lightView(canvas) {
       const d=o.s-s;
       if(d>36) break;
       if(d<-.375 || r.taken.includes(o.id)) continue;
-      const a=scale(d),cx=mid+1.25*a*(o.lane-1),cy=floor(d)-a*(o.height??.75);
+      const n=Number(o.id.slice(1))-1;
+      if(!o.type && r.collected[n>>>5]&(1<<(n&31))) continue;
+      const a=scale(d),pull=!o.type && r.item==='magnet'?Math.max(0,Math.min(1,1-d/3)):0;
+      const cx=mid+a*(1.25*(o.lane-1)*(1-pull)+x*pull);
+      const cy=floor(d)-a*((o.height??.75)*(1-pull)+(y+.42)*pull);
+      if(item(o.type??'seed',cx,cy,a*(o.type ? .88 : .29))) continue;
       if(!o.type) oval(cx,cy,.071*a,.12*a,'#ffbc15',cream);
       else {
         oval(cx,cy,a*.31,a*.31,mint,cream);
@@ -107,6 +122,22 @@ export function lightView(canvas) {
       c.beginPath();c.moveTo(42,-24);c.lineTo(32,-18);c.lineTo(40,-14);c.lineTo(40-(5-hp)*6,-5);c.stroke();
     }
     c.restore();
+    if(fx && !panel) {
+      const ring=(radius,color)=>{
+        c.beginPath();
+        c.ellipse(ballX,ballY,size*radius,size*radius*squash,0,0,2*Math.PI);
+        c.strokeStyle=color;c.lineWidth=3;c.stroke();
+      };
+      if(fx.burst) ring(.56,fx.age<4000?'#ffd551':'#fff4ce');
+      if(r?.item==='shield') ring(.52,'#53ffea');
+      else if(fx.t-fx.brokenAt<240) ring(.52+(fx.t-fx.brokenAt)/1000,'#a0fffd');
+      if(fx.opened && boxes.has(fx.opened.object)) {
+        const age=fx.t-fx.opened.at, unit=Math.min(w*.13,h*.12);
+        const bx=x>0?w*.16:w*.84,by=h*.65;
+        item(age<80?'mystery':'open',bx,by,unit*(age<80?1:2));
+        if(age>=80) item(fx.opened.result,bx+unit*.45,by-unit*Math.min(1.3,age/230),unit);
+      }
+    }
     rows.slice(0,3).forEach((row,i)=>{
       row.lanes.forEach((k,l)=>{
         const px=(r?previewBox.left:10)+l*27,py=(r?previewBox.top:86)+(Math.min(3,rows.length)-1-i)*25;

@@ -1,4 +1,6 @@
-# 双人共控仓鼠球 Web 联机游戏 · MVP 全栈工程
+# 🐭 鼠鼠大逃亡 Web 联机游戏
+
+> **最新线上试玩地址** [鼠鼠大逃亡](https://squeak-out-s1.onrender.com/v3/)
  
 > **V0.3 工程分支** · 安装依赖后运行 `pnpm runner`，访问 [本地联机入口](http://localhost:2568/v3/)。[两台设备试玩与验证记录](docs/07-testing/sprint-1/README.md)
 

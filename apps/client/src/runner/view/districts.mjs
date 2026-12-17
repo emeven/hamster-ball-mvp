@@ -10,9 +10,11 @@ const ease=x=>x*x*(3-2*x);
 const slopeMeshes=new Set(['Track_6','LiftRails','Viaduct','UpperGallery','Apron',
   'DeckFoot','Skylight','Gardens','TrainBay','LowRails']);
 
-export async function loadDistricts(loader,mall,plane,texture) {
-  const json=name=>fetch(url+name+'.json').then(r=>r.json());
-  const [data,burst,{scene}]=await Promise.all([json('districts'),json('burst'),loader.loadAsync(url+'districts.glb')]);
+export async function loadDistricts(read,library,plane,texture) {
+  // Download both model sets together. Only assembly requires the base meshes.
+  const [mall,data,burst,{scene}]=await Promise.all([library,read(url+'districts.json'),
+    read(url+'burst.json'),read(url+'districts.glb')]);
+  if(!mall) return;
   return createDistricts(mall,scene,data,burst,plane,texture);
 }
 

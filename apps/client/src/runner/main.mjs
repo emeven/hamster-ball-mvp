@@ -23,6 +23,24 @@ const fmt = n => Number.isFinite(n) ? Math.round(n)+' ms' : '—';
 const recovery = protection($('hud'),$('count'),()=>client.reconnect(),()=>$('leave').click());
 $('count').setAttribute('role','status');
 function confirmed(e){ sound(e); feedback(e); }
+let loading = true;
+function updateStart() {
+  const waiting = loading && (info?.mode ?? $('route').value)==='full';
+  $('solo').disabled = $('duo').disabled = waiting;
+  $('solo').textContent = waiting?'场景加载中…':'单人试跑';
+  if (!info) return;
+  const {phase,ready,players,role,local} = info;
+  const done = phase==='won' || phase==='lost';
+  $('ready').textContent = ready?'取消准备':waiting?'场景加载中…':done?'原路再来一局':'准备出发';
+  $('ready').disabled = (waiting && !ready) || (!local && (players<2 || !role));
+}
+function sceneStatus() {
+  if (graphics==='Canvas') return '轻量版';
+  if ((info?.mode ?? $('route').value)!=='full') return '';
+  if (loading) return '加载中';
+  const {level,cast} = $('game').dataset;
+  return level==='r3' && cast==='2'?'':'简化版';
+}
 function change(next) {
   if(next.phase==='countdown') resetHUD();
   if (info?.phase==='countdown' && next.phase==='running') {
@@ -80,8 +98,7 @@ function change(next) {
     });
   }
   $('mark').hidden = !!next.local || !diagnostics;
-  $('ready').textContent = ready?'取消准备':done?'原路再来一局':'准备出发';
-  $('ready').disabled = !next.local && (players<2 || !role);
+  updateStart();
   $('ready').classList.toggle('cancel',!!ready);
   $('swap').disabled = !!(ready || otherReady || players<2 || !role);
   $('swap').textContent = '交换角色';
@@ -219,7 +236,8 @@ function render(now) {
     refresh = now+250;
     recovery.tick();
     const m = client?.metrics();
-    $('net').textContent = m?fmt(m.rtt):'性能';
+    const status = sceneStatus();
+    $('net').textContent = m?[status,fmt(m.rtt)].filter(Boolean).join(' · '):status||'性能';
     $('download').hidden = !client;
     $('metrics').textContent = !m?'进入房间后显示双端指标':[
       graphics+' · '+info.role+' · '+info.code+' · 第 '+info.round+' 局',
@@ -233,21 +251,27 @@ function render(now) {
 }
 try {
   const preference = params.get('view');
-  let gl;
+  let gl, lowPower = false;
   if (preference !== 'light') {
     gl = $('game').getContext('webgl2',{
       antialias:true, powerPreference:'high-performance',
       failIfMajorPerformanceCaveat: preference !== '3d'
     });
+    // Some browsers reject the performance request even though WebGL 2
+    // works without multisampling. Keep the same scene on room invites.
+    if (!gl) {
+      lowPower = true;
+      gl = $('game').getContext('webgl2',{antialias:false,powerPreference:'default',
+        failIfMajorPerformanceCaveat:false});
+    }
   }
   if (gl) {
     const {createView} = await import('./view/index.mjs');
-    view = createView($('game'),()=>dirty=true);
+    view = createView($('game'),()=>dirty=true,{context:gl,lowPower});
     graphics = 'WebGL 2';
   } else {
     view = lightView($('game'));
     graphics = 'Canvas';
-    $('net').textContent = '轻量版';
   }
   if (params.get('diag')!=='off') {
     try {
@@ -258,8 +282,18 @@ try {
   bind($('game'),(...args)=>client?.send(...args),diagnostics);
   window.addEventListener('resize',()=>dirty=true);
   $('notice').hidden = true;
-  $('create').disabled = false;
+  $('create').disabled = $('openJoin').disabled = false;
   if (Object.hasOwn(routes,params.get('mode'))) $('route').value = params.get('mode');
+  // Room creation and joining stay available during asset loading. Only
+  // starting a full run waits, with an escape if a request never completes.
+  loading = !!view.ready;
+  if (loading) {
+    const allowStart = () => { loading=false; updateStart(); refresh=0; };
+    const limit = setTimeout(allowStart,20000);
+    view.ready.then(()=>{clearTimeout(limit);allowStart();});
+  }
+  $('route').onchange = updateStart;
+  updateStart();
   const invitedCode = params.get('roomId') ?? params.get('room');
   if (validCode(invitedCode)) join(invitedCode);
   requestAnimationFrame(render);

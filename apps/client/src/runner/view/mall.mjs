@@ -6,12 +6,8 @@ const environment=['Track_6','RoofRail_6','Bakery','Biscuit','Seedshop','Citrus'
   'ExitPortal','ShoppingCart'];
 const names=[...environment,'Crate','Clearance','BiscuitBox'];
 
-export async function loadMall(loader,disposed,plane,texture){
-  const response=await fetch(url+'layout.json');
-  if(!response.ok) throw Error('LEVEL-003 layout '+response.status);
-  const data=await response.json();
-  if(disposed()) return;
-  const {scene}=await loader.loadAsync(url+'mall.glb');
+export async function loadMall(read,disposed,plane,texture){
+  const [data,{scene}]=await Promise.all([read(url+'layout.json'),read(url+'mall.glb')]);
   if(disposed()) return release(scene);
   try {
     return createMall(scene,data,plane,texture);

@@ -5,6 +5,7 @@ import { getLayout, getRows, distanceAt, speedAt } from '@hamster/shared/src/run
 import { DT as tick, PATH, controls, snapshotDecoder } from '@hamster/shared/src/runner/protocol/index.mjs'
 
 const now = () => performance.now()
+const replayWindow = 2000, connectionTimeout = 5000
 const clockTolerance = 1 // ms, allow for browser clock quantization
 const key = input => input.role + input.seq
 const p95 = values => values.sort((a,b) => a-b)[Math.ceil(values.length * .95)-1] ?? null
@@ -98,7 +99,7 @@ export function connect({
   }
   let shown, peerTurn, roadLag = 0
   let snapshotTick, cause, sealed, lastSync, lastProbe, drawn, priorProbe
-  let replaySteps, correction, syncing, longFrames, lastSubmitted
+  let replaySteps, correction, syncSince, longFrames, lastSubmitted
   const pending = new Map(), records = new Map()
   function reset() {
     timeline = []
@@ -110,7 +111,7 @@ export function connect({
     cause = 'reset'
     seq = eventId = clock = correction = replaySteps = longFrames = 0
     shown = peerTurn = previous = residual = lastDraw = lastSubmitted = null
-    syncing = false
+    syncSince = null
     inputs = []; events = []; history = []; corrections = []
     pending.clear(); records.clear()
   }
@@ -297,7 +298,7 @@ export function connect({
         shown = peerTurn = residual = previous = lastDraw = lastSubmitted = null
         drawn = null
         history = []
-        syncing = false
+        syncSince = null
         clock = base.t
       }
       terminalUpdate = info.phase === "won" || info.phase === "lost"
@@ -342,10 +343,14 @@ export function connect({
       if(msg.phase==='paused') for(const cue of msg.cues??[]) confirmed(cue,time)
       eventId = Math.max(eventId,msg.eventId)
       seq = Math.max(seq,msg.last[info.role])
-      const wasSyncing = syncing
-      syncing = false
+      // A newer tick can still be seconds behind on the same ordered
+      // stream. Keep the existing request and input lock until replay is
+      // possible again, even between this callback and the next frame.
+      const wasSyncing = syncSince!=null
+      if (info.phase!=='running' || Math.max(clock,time+offset-start)-base.t<=replayWindow)
+        syncSince = null
       if (history.at(-1)?.t!==base.t) history.push(base)
-      while (history.length > 1 && base.t-history[0].t > 2000) history.shift()
+      while (history.length > 1 && base.t-history[0].t > replayWindow) history.shift()
       for (const [id,input] of pending) {
         if (input.seq <= msg.ack[input.role]) {
           pending.delete(id)
@@ -432,6 +437,7 @@ export function connect({
     flights.clear()
     const current = socket = new WebSocket(url)
     samples = []
+    syncSince = null
     lastPong = lastReceived = now()
     priorProbe = null
     lastSync = -Infinity
@@ -447,7 +453,7 @@ export function connect({
       if (ended || current!==socket || stopped) return
       const m=decode(JSON.parse(e.data))
       if (!m) {
-        if(!resync) resync=write({type:'sync'})
+        if(!resync && syncSince==null) resync=write({type:'sync'})
         return
       }
       if (m.type==='snap') resync=false
@@ -480,8 +486,12 @@ export function connect({
       if (ended || current!==socket || stopped) return
       // A network change can strand the close handshake without a close event.
       if (current.readyState>=2) return disconnected()
-      if (now()-lastReceived > 5000) {
-        log?.error('sync-timeout')
+      // A trickle of old messages must not keep a stalled primary alive
+      // forever. Reuse the existing seat and the normal freeze handshake.
+      const time = now()
+      if (time-lastReceived > connectionTimeout ||
+          (info.phase==='running' && syncSince!=null && time-syncSince > connectionTimeout)) {
+        if (syncSince==null) log?.error('sync-timeout')
         disconnected()
         current.close()
       }
@@ -494,6 +504,7 @@ export function connect({
 
   function send(action,touchStartMs,source,raw) {
     const recognized = log && now()
+    const syncing = syncSince!=null
     // Ignore a swipe begun before the commit, including an origin held across a disconnect.
     if (info.phase !== 'running' || syncing || (touchStartMs!=null && touchStartMs<runningSince) ||
       !controls[info.role]?.includes(action)) {
@@ -567,10 +578,11 @@ export function connect({
     if (info.phase === 'countdown') return {...base,countdownMs:Math.max(0,start-now()-offset)}
     if (info.phase !== 'running') return {...base}
     const target = gameTime()
-    if (target-base.t > 2000) {
-      if (!syncing) {
+    if (target-base.t > replayWindow) {
+      if (syncSince==null) {
+        syncSince = now()
         log?.error('sync-timeout')
-        syncing = write({type:'sync'})
+        write({type:'sync'})
       }
       return shown?.display ?? base
     }

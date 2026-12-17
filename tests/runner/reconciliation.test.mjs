@@ -246,3 +246,48 @@ test('peer input: late duplicate cannot repeat a turn, sealed and stale packets 
   assert.deepEqual(draw(310).pending,[])
   assert.equal(client.report().inputs.length,1)
 })
+
+// #84563544: old ticks continued arriving on the primary after the client
+// had exhausted the 2 s replay window. They are not recovery acknowledgements.
+test('stale snapshots cannot rearm full sync or unblock a turn between frames',t=>{
+  const {client,at,snapshot,sent,draw}=fixture(t)
+  const requests=()=>sent.filter(m=>m.type==='sync').length
+  at(2100)
+  client.frame()
+  assert.equal(requests(),1)
+  let unlocked=0
+  for(let j=1;j<=38;j++){
+    at(2100+j*110)
+    snapshot(50+j*30)
+    if(client.send('right')) unlocked++
+    client.frame()
+  }
+  assert.equal(requests(),1)
+  assert.equal(unlocked,0)
+  snapshot(6100)
+  assert.ok(client.send('right'))
+  assert.ok(draw(6300).display.x>0)
+  at(8200)
+  client.frame()
+  assert.equal(requests(),2)
+})
+
+test('an old stream that keeps delivering stale ticks cannot mask a dead link',t=>{
+  let interval
+  t.mock.method(globalThis,'setInterval',fn=>{interval=fn;return 1})
+  t.mock.method(globalThis,'clearInterval',()=>{})
+  const {at,client,snapshot,sent}=fixture(t)
+  at(2100)
+  client.frame()
+  for(let j=1;j<=5;j++){
+    at(2100+j*1000)
+    snapshot(50+j*50)
+    client.frame()
+    interval()
+    assert.equal(client.report().info.phase,'running')
+  }
+  at(7150)
+  interval()
+  assert.equal(client.report().info.phase,'connecting')
+  assert.equal(sent.filter(m=>m.type==='sync').length,1)
+})

@@ -463,3 +463,27 @@ test('D2 repeated over-cap RTT reduces only that peer’s periodic snapshots, th
   move(4500);
   assert.ok(measure()[0]>=30);
 });
+
+test('D2 expired thinning with missing probes does not restore full traffic before timeout',t=>{
+  const {room,move,peers,wire,now}=fixture(t,{mode:'drill',rtt:900,affected:'A'});
+  move(3300);
+  const link=peers.A.seat.link;
+  assert.ok(link.thinUntil>now());
+  peers.A.rtt=220;
+  move(2000);
+  peers.A.replies=false;
+  move(400);
+  const until=link.thinUntil;
+  assert.ok(until>now() && until<link.last+2000);
+  move(until-now()+5);
+  wire.length=0;
+  move(500);
+  const count=role=>wire.filter(m=>m.to===role && m.type==='snap').length;
+  assert.equal(room.phase,'running');
+  assert.ok(count('A')<=6,'stalled peer got '+count('A')+' snapshots in 500 ms');
+  assert.ok(count('B')>=14);
+  move(link.last+2000-now());
+  assert.equal(room.phase,'paused');
+  assert.equal(room.net.reason,'timeout');
+  assert.equal(room.waitMs,400);
+});

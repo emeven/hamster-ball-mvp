@@ -571,3 +571,25 @@ test('TECH-007 R12 burst break, disconnect, frozen rewards and resume',{skip:!pr
   t.diagnostic(JSON.stringify({burstAge:commit.state.t-commit.state.rewards.burstAt,
     score:commit.state.rewards.score,broken:commit.state.rewards.broken}));
 });
+
+test('duplicate sync requests on one primary do not force repeated full snapshots',async t=>{
+  const {url}=await fixture(t);
+  const a=await openPeer(url,{code:'784445',mode:'full',snapshotRefs:1});
+  const b=await openPeer(url,{code:'784445',mode:'full',snapshotRefs:1});
+  await until(()=>a.info().players===2,'paired');
+  // Fence both ordered streams with a pong, without relying on wall sleeps.
+  const fence=async (p,at)=>{
+    p.send({type:'ping',at});
+    await until(()=>p.messages.some(m=>m.type==='pong' && m.at===at),'pong');
+  };
+  await Promise.all([fence(a,1),fence(b,1)]);
+  for(const p of [a,b])p.messages.length=0;
+  for(let i=0;i<40;i++) a.send({type:'sync'});
+  b.send({type:'sync'});
+  await Promise.all([fence(a,2),fence(b,2)]);
+  for(const p of [a,b]){
+    const replies=p.messages.filter(m=>m.type==='snap');
+    assert.equal(replies.length,1);
+    assert.ok(replies[0].state.rewards);
+  }
+});

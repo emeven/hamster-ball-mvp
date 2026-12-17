@@ -153,6 +153,15 @@ python3 tests/runner/art003-browser.py
 
 [05 走查基线](../../05-ui-ux/UI-003.md) · [资源 PR #58](https://github.com/emeven/hamster-ball-mvp/pull/58) · [修复 PR #61](https://github.com/emeven/hamster-ball-mvp/pull/61) · [测试版本 24fc1f2](https://github.com/emeven/hamster-ball-mvp/commit/24fc1f26bb4c135d256a0af9ecc4b3ec58b4bf29) · [CI](https://github.com/emeven/hamster-ball-mvp/actions/runs/49821074837)
 
+### 联机局内主动退出 · 2026-12-18
+
+制作人确认 A + A，取代 [UI-002 N16](../../05-ui-ux/UI-002.md) 的二次返回操作。适用于现有 [试玩入口](https://squeak-out-s1.onrender.com/v3/) 的远程双人对局。[工程 PR #81](https://github.com/emeven/hamster-ball-mvp/pull/81) · [CI](https://github.com/emeven/hamster-ball-mvp/actions/runs/50103778337) · [测试服部署](https://dashboard.render.com/web/srv-dcgo14favr4c73cfstr0/deploys/dep-dci11uc9v7es73a7jd4g) · [网络回归](../../../tests/runner/network.test.mjs) · [双浏览器回归](../../../tests/runner/leave-browser.py)
+
+- 开跑倒计时与跑酷中可点右上角「退出」。打开确认框时对局继续，默认焦点在「继续游戏」。取消不发离房消息。同步暂停沿用原有确认，默认「继续等待」。
+- 一方确认退出并且服务器收到当前主连接的 leave 后，退出者回首页，队友直接回到原房间 1/2 等待邀请页。「队友已退出」轻提示持续 2.5 秒，无须操作。保留房间号、邀请链接和留下者的角色。新队友补位后双方重新准备，进度、瓜子、积分、连收、能量和道具全部重置。
+- 关页、刷新、网络异常和离线超时不会触发主动退出提示。断线时继续按原规则保留座位和冻结状态，等待原队友恢复。断网导致 leave 未送达时，服务器只能按断线处理。
+- 本地 Node 24 串行回归首轮 149/150，400 ms 链路等待双方恢复超时，单项重试仍超时。未放宽判定，再次串行运行 `RUNNER_RECOVERY=1 node --test --test-concurrency=1 tests/runner/*.test.mjs tests/runner/diagnostics/*.test.mjs` 全部 150 项通过，含双方退出、补位、400 ms 恢复和爆发重连。Chromium 两个浏览器上下文完成双向退出、取消、补位与重开。另以两个独立浏览器加载 R3，实测加入者局中确认退出，房主回原等待页。原弱网浏览器脚本首次未等到手动重连按钮，复跑通过。另在恢复网络前等待手动重连入口，确认期间没有误报退出，之后重连、倒计时及继续游戏通过。触屏为模拟视口，实体设备待验证。
+
 ### 房间退出和补位
 
 旧版按在线连接数显示人数，按包含离线座位的数组长度判断满员。未收到 leave 时，关页、倒计时掉线和空房可残留座位 60 秒。旧版 WebSocket 对照 4 项中 3 项失败，正常送达 leave 的用例通过。无法仅凭这一组复现认定制作人当次的断开原因。

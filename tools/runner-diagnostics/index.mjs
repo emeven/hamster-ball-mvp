@@ -28,6 +28,7 @@ export function replay(f) {
   if (steps.length<2) throw Error('缺少连续的权威检查点')
   const state = structuredClone(steps[0].state)
   const keys = Object.keys(createState(mode,gap))
+  if (state.rewards) keys.push('rewards')
   for (const [i,s] of steps.entries()) {
     if (!Number.isInteger(s.tick) || s.state?.mode!==mode || !Array.isArray(s.state.contacts) ||
         keys.some(k=>s.state[k]==null) || s.state.maxGap!==gap ||

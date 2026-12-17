@@ -145,5 +145,5 @@ export function createMall(scene,{tiles,mounts,space,finishProps},plane,texture)
     contact.dispose();
     release(scene);
   }
-  return {root,update,dispose};
+  return {root,update,dispose,library:scene};
 }

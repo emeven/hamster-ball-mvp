@@ -36,6 +36,11 @@ export function wheels(s) {
   note(600,220,.007+.04*pressure,.045,'triangle',.03);
 }
 export function sound({type}) {
+  if(type==='seed') note(880,1260,.044,.09);
+  if(type==='item' || type==='near' || type==='team') note(660,1320,.11,.19);
+  if(type==='shield' || type==='break') note(380,82,.12,.14,'triangle');
+  if(type==='burst') [523,784,1047].forEach((a,i)=>note(a,a*1.2,.16,.23,'triangle',i*.07));
+  if(type==='warning') [0,.18,.36].forEach(d=>note(988,760,.085,.105,'sine',d));
   if (type==='hit') note(269,45,.28,.3,'triangle');
   if (type==='jump') note(375,820,.1,.16);
   if (type==='won') [523,659,784,1047].forEach((v,i)=>note(v,v,.14,.4,'sine',i*.11));

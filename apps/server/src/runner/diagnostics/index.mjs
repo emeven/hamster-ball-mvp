@@ -142,7 +142,7 @@ export class RoomLog {
     this.contacts = new Map()
     this.hits = new Set()
     this.buffer = null
-    this.add('STEP',{tick:this.room.tick,state:{...this.room.state,contacts:this.room.state.contacts.slice()},inputs:[]})
+    this.add('STEP',{tick:this.room.tick,state:structuredClone(this.room.state),inputs:[]})
   }
   restart() { if (this.rec) this.reset() }
   add(kind,fields) { this.rec?.add(kind,this.time(),fields) }
@@ -229,7 +229,7 @@ export class RoomLog {
         this.hits.add(event.obstacle)
       }
     }
-    this.add('STEP',{tick,state:{...state,contacts:state.contacts.slice()},inputs:this.batch.map(edge),
+    this.add('STEP',{tick,state:structuredClone(state),inputs:this.batch.map(edge),
       stepMs,pending:pending.length,ack:{...ack}})
   }
 }

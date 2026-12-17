@@ -1,6 +1,7 @@
 // Shared authority & prediction. Time in game ms; coordinates in U. A snapshot
 // plus future edge inputs suffices for replay, without wall clocks or callbacks.
-import { distanceAt, speedAt, getRows, getFinish } from '../levels/index.mjs';
+import { newRewards, rewardBoundary, sampleFace, settle, protectedContact, multiplier, bursting } from './rewards.mjs';
+import { distanceAt, speedAt, getRows, getFinish, getLayout } from '../levels/index.mjs';
 
 const D = 1.25, VX = D / 150, HALF = .375;
 const NORMAL = .85, LOW = .34, BAR = .50, HURDLE = .55;
@@ -18,6 +19,13 @@ export function createState(mode = 'full', gap = 2.70) {
   };
 }
 
+// Keep createState as the bare GD-003 simulator for white-box tracks.
+export function createRun(mode='full',gap) {
+  const p=createState(mode,gap);
+  if(mode==='full') p.rewards=newRewards(getLayout(mode,gap).seed);
+  return p;
+}
+
 function emit(p, events, type, extra) {
   events.push({ type, id: ++p.eventId, at: p.t, ...extra });
 }
@@ -31,6 +39,7 @@ function steer(p, sign) {
   } else {
     p.target = Math.max(-1, Math.min(1, p.target + sign));
   }
+  if (p.rewards && p.target!==p.x/D) p.rewards.moved=true;
   p.vx = Math.sign(p.target * D - p.x) * VX * 1000;
 }
 
@@ -103,10 +112,25 @@ function lossAt(p, time) {
   return r >= 1 ? 0 : .30 * speedAt(time) * (1 - r) ** 2 * (1 + 2 * r);
 }
 
+// The product of three cubic curves has degree nine. Integrate within
+// one phase only, for both the distance and the relative cart velocity.
+function boosted(p,end,velocity) {
+  const mid=(p.t+end)/2, half=(end-p.t)/2;
+  const at=t=>velocity(t)*multiplier(p.rewards,t);
+  const pair=x=>at(mid-half*x)+at(mid+half*x);
+  return half/1000*(.5688888888888889*at(mid)+.4786286704993665*pair(.5384693101056831)
+    +.2369268850561891*pair(.906179845938664));
+}
+
+function travel(p,end) {
+  return bursting(p.rewards,p.t) ? boosted(p,end,speedAt) : distanceAt(end)-distanceAt(p.t);
+}
+
 // On each speed phase the lost speed is at most degree six. Four-point
 // Gauss-Legendre integrates it exactly, including hits spanning many ticks.
 function lostDistance(p, end) {
   if (p.t >= p.hitAt + 600) return 0;
+  if (bursting(p.rewards,p.t)) return boosted(p,end,t=>lossAt(p,t));
   const mid = (p.t + end) / 2, half = (end - p.t) / 2;
   const pair = x => lossAt(p, mid - half * x) + lossAt(p, mid + half * x);
   return half / 1000 * (.34785484513745385 * pair(.8611363115940526)
@@ -154,9 +178,9 @@ function nextBoundary(p, until, rows, finish) {
       break;
     }
   }
+  if(p.rewards) boundary=rewardBoundary(p,rows,split,boundary);
   const dist = boundary - p.s;
-  const start = distanceAt(p.t);
-  const reached = at => distanceAt(at) - start - lostDistance(p, at) >= dist;
+  const reached = at => travel(p,at) - lostDistance(p, at) >= dist;
   if (reached(end)) end = crossing(p.t, end, reached);
   if (lostDistance(p, end) >= p.gap)
     end = crossing(p.t, end, at => lostDistance(p, at) >= p.gap);
@@ -164,7 +188,7 @@ function nextBoundary(p, until, rows, finish) {
 }
 
 function advance(p, end) {
-  const base = distanceAt(end) - distanceAt(p.t);
+  const base = travel(p,end);
   const lost = lostDistance(p, end);
   p.s += base - lost;
   const recovery = p.t >= p.hitAt + 8000 - EPS ? .03 * base : 0;
@@ -179,7 +203,7 @@ function advance(p, end) {
     }
   }
   p.t = end;
-  p.speed = speedAt(end) - lossAt(p, end);
+  p.speed = multiplier(p.rewards,end)*(speedAt(end)-lossAt(p,end));
   if (p.pose === 'jump') {
     const u = (end - p.jumpAt) / 750;
     p.y = 4 * u * (1 - u);
@@ -188,24 +212,31 @@ function advance(p, end) {
 
 function contacts(p, rows, events) {
   while (p.cursor < rows.length && rows[p.cursor].end < p.s - HALF - SPACE) p.cursor++;
-  for (let i = p.cursor; i < rows.length && rows[i].start <= p.s + HALF + SPACE; i++) {
-    const row = rows[i];
-    for (let j = 0; j < 3; j++) {
-      const kind = row.lanes[j];
-      if (!kind || Math.abs(p.x - (j - 1) * D) > D / 2 + HALF + SPACE) continue;
-      if (kind === 'low' && p.y > HURDLE + SPACE) continue;
-      if (kind === 'bar' && p.y + p.height < BAR - SPACE) continue;
-      const obstacle = row.id + ':' + j;
-      if (p.contacts.includes(obstacle)) continue;
-      p.contacts.push(obstacle);
-      if (p.t < p.invulnerableUntil - EPS) continue;
-      p.hp--;
-      p.hits++;
-      p.hitAt = p.t;
-      p.invulnerableUntil = p.t + 1000;
-      p.speed = .70 * speedAt(p.t);
-      emit(p, events, 'hit', { obstacle, kind, hp: p.hp, group: row.group });
+  const touches=[];
+  for (let i = Math.max(p.cursor,p.rewards?.cleared??0); i < rows.length && rows[i].start <= p.s + HALF + SPACE; i++) {
+    const row=rows[i];
+    for (let j=0;j<3;j++) {
+      const kind=row.lanes[j];
+      if (!kind) continue;
+      const side=Math.abs(p.x-(j-1)*D)-(D/2+HALF);
+      const vertical=kind==='low' ? p.y-HURDLE : kind==='bar' ? BAR-p.y-p.height : -1;
+      if(p.rewards) sampleFace(p,row,j,side<=SPACE?0:side,vertical<=SPACE?0:vertical);
+      if(side>SPACE || vertical>SPACE) continue;
+      const obstacle=row.id+':'+j;
+      if(!p.contacts.includes(obstacle)) touches.push({obstacle,kind,group:row.group});
     }
+  }
+  if(p.rewards) settle(p,rows,events,touches);
+  for(const contact of touches) {
+    p.contacts.push(contact.obstacle);
+    if(p.rewards && protectedContact(p,events,contact)) continue;
+    if(p.t < p.invulnerableUntil-EPS) continue;
+    p.hp--;
+    p.hits++;
+    p.hitAt=p.t;
+    p.invulnerableUntil=p.t+1000;
+    p.speed=.70*speedAt(p.t);
+    emit(p,events,'hit',{...contact,hp:p.hp});
   }
 }
 

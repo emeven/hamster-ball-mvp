@@ -1,4 +1,4 @@
-import {createState,step} from '@hamster/shared/src/runner/sim/index.mjs';
+import {createRun,step} from '@hamster/shared/src/runner/sim/index.mjs';
 
 // The secondary modes run the same simulation without a socket.
 export function localGame(id,mode,gap,change,sound) {
@@ -23,7 +23,7 @@ export function localGame(id,mode,gap,change,sound) {
     return state;
   }
   return {frame,ready(){
-    state=createState(mode,gap); edges=[]; seq=0;
+    state=createRun(mode,gap); edges=[]; seq=0;
     info={local:true,label,round:(info?.round||0)+1,mode,gap};
     start=performance.now()+3000;
     phase('countdown');

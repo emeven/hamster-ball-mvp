@@ -8,7 +8,7 @@ const clamp = x=>Math.min(1,Math.max(0,x));
 function bubble(){
   const mat=new T.ShaderMaterial({
     transparent:true,depthWrite:false,
-    uniforms:{roll:{value:0},damage:{value:0},impact:{value:0}},
+    uniforms:{power:{value:0},roll:{value:0},damage:{value:0},impact:{value:0}},
     vertexShader:`
       varying vec3 n,eye,p;
       void main(){
@@ -20,7 +20,7 @@ function bubble(){
       }`,
     fragmentShader:`
       varying vec3 n,eye,p;
-      uniform float roll,damage,impact;
+      uniform float roll,damage,impact,power;
       void main(){
         vec3 N=normalize(n);
         float f=pow(1.-max(dot(N,normalize(eye)),0.),2.);
@@ -32,6 +32,7 @@ function bubble(){
         float split=abs(abs(p.x)-.69-.061*sin(p.y*29.)-.022*sin(p.y*69.));
         float crack=(1.-smoothstep(.003,.014,split))*step(.01,damage)*step(p.y+.43,damage);
         vec3 tint=mix(vec3(.26,.80,.96),vec3(1.),clamp(edge+glint+crack,0.,1.));
+        tint=mix(tint,power<0.?vec3(.06,.95,.83):vec3(1.,.68,.05),abs(power)*edge);
         gl_FragColor=vec4(mix(tint,vec3(1.,.36,.22),impact),min(1.,.058+1.25*f+.91*glint+.13*ring+.83*crack+.14*impact));
       }`
   });
@@ -102,7 +103,7 @@ export function createView(canvas,invalidate=()=>{}){
   cart.scale.set(5,1,2.6);
   for(const wheel of wheels) wheel.scale.set(.68,1,1.5);
 
-  let mall;
+  let mall,districts;
   canvas.dataset.mall='loading';
   Promise.all([import('./mall.mjs'),import('./assets.mjs')])
     .then(([module,{loader}])=>module.loadMall(loader,()=>disposed,plane,texture))
@@ -113,6 +114,15 @@ export function createView(canvas,invalidate=()=>{}){
       scene.add(mall.root);
       fallback.visible=false;
       canvas.dataset.mall='a3e';
+      Promise.all([import('./districts.mjs'),import('./assets.mjs')])
+        .then(([mod,{loader}])=>mod.loadDistricts(loader,mall.library,plane,texture))
+        .then(next=>{
+          if(disposed) return next.dispose();
+          districts=next;
+          scene.add(next.root);
+          canvas.dataset.level='r3';
+          invalidate();
+        }).catch(error=>console.warn('四区资源未加载',error));
       invalidate();
     }).catch(error=>{
       canvas.dataset.mall='fallback';
@@ -181,7 +191,13 @@ export function createView(canvas,invalidate=()=>{}){
       camera.aspect=w/h;
     }
     const {x,y,s,t,hp,gap,maxGap,vx,pose,hitAt,landAt,crouchAt}=state;
-    if(mall) mall.update(state,won,compact);
+    const r=state.rewards, r3=Boolean(r && districts);
+    if(districts) districts.root.visible=r3;
+    if(mall) mall.root.visible=!r3;
+    camera.far=r3?84:62;
+    scene.fog.far=r3?86:54;
+    if(r3) districts.update(state,won,compact);
+    else if(mall) mall.update(state,won,compact);
     else layout(state);
     const danger=clamp(1-gap/maxGap);
     const shock=clamp(1-(t-hitAt)/260);
@@ -190,6 +206,9 @@ export function createView(canvas,invalidate=()=>{}){
     const squash=.6*low+.093*Math.sin(landed*6)*landed+.16*shock;
     ball.position.set(x,y+(1-squash)*.5,0);
     ball.scale.set(1+squash*.13,1-squash,1+squash*.13);
+    const age=t-(r?.burstAt??-10000);
+    shell.material.uniforms.power.value=age<5000?(age<4000?1:.64+.36*Math.cos(age*.026))
+      :age<5500 || r?.item==='shield'?-1:0;
     shell.material.uniforms.roll.value=s*2;
     shell.material.uniforms.damage.value=(5-hp)/4;
     shell.material.uniforms.impact.value=shock;
@@ -238,11 +257,12 @@ export function createView(canvas,invalidate=()=>{}){
         camera.rotation.x = -.45;
       }
     }
-    map.update(panel ? [] : getRows(state.mode),s,w,h);
+    map.update(panel ? [] : getRows(state.mode),s,w,h,r,r3?districts.dynamic:null);
     renderer.render(scene,camera);
   }
   function dispose(){
     disposed=true;
+    districts?.dispose();
     mall?.dispose();
     mice.forEach(m=>m.dispose?.());
     const assets=new Set([plane,paint,texture,...kinds.map(k=>prototypes[k].geometry)]);

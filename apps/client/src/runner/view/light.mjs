@@ -1,3 +1,4 @@
+import {pickups} from '@hamster/shared/src/runner/sim/rewards.mjs';
 import {getRows,distanceAt} from '@hamster/shared/src/runner/levels/index.mjs';
 
 // 2D perspective view for software-only GPUs. No independent gameplay clock.
@@ -55,7 +56,10 @@ export function lightView(canvas) {
       }
     }
     oval(mid,h,road*2,h*(.04+.22*(1-gap/maxGap)),'#502d3977');
-    const rows=getRows(mode).filter(r=>s>=distanceAt(r.readAt)&&r.end>=s-.375);
+    const r=state.rewards;
+    const rows=getRows(mode).filter(row=>(r ? row.start-.375-s<=15.84*(row.at-row.readAt)/1000 :
+      s>=distanceAt(row.readAt)) && row.end>=s-.375).map(row=>({...row,lanes:row.lanes.map(
+        (k,i)=>r?.broken[row.id+':'+i]!=null?null:k)}));
     for(const row of [...rows].reverse()){
       const d=row.start-s, a=scale(d), b=floor(d);
       for(const [i,k] of row.lanes.entries()){
@@ -67,6 +71,19 @@ export function lightView(canvas) {
         c.fillStyle=cream;c.font='bold '+Math.max(12,a*.46)+'px sans-serif';
         c.textAlign='center';c.textBaseline='middle';
         c.fillText(k==='bar'?'↓':k==='wall'?'×':'↑',left+a*.52,b-a*(up-high*.5));
+      }
+    }
+    if(r) for(const list of [pickups.seeds,pickups.items]) for(const o of list){
+      const d=o.s-s;
+      if(d>36) break;
+      if(d<-.375 || r.taken.includes(o.id)) continue;
+      const a=scale(d),cx=mid+1.25*a*(o.lane-1),cy=floor(d)-a*(o.height??.75);
+      if(!o.type) oval(cx,cy,.071*a,.12*a,'#ffbc15',cream);
+      else {
+        oval(cx,cy,a*.31,a*.31,mint,cream);
+        c.fillStyle=cream;c.textAlign='center';c.textBaseline='middle';
+        c.font='bold '+Math.max(10,a*.3)+'px sans-serif';
+        c.fillText(({magnet:'磁',shield:'盾',double:'×2',mystery:'?'})[o.type],cx,cy);
       }
     }
     const sidePanel=panel && panel.right<w*.66;

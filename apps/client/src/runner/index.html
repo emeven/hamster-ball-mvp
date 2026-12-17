@@ -41,6 +41,11 @@
 <div id="hud" hidden>
 <div class="track"><div id="progress"></div></div>
 <div class="status"><b id="role"></b><span id="distance"></span><span id="life"></span></div>
+<div id="tally" hidden>
+  <div class="totals"><b id="score"></b><span id="sunflower"></span><span id="combo"></span></div>
+  <div class="effects"><span id="charge"></span><i><i id="chargeFill"></i></i><b id="slot"></b></div>
+  <div id="bonus" hidden></div>
+</div>
 <div class="pursuit">购物车 <meter min="0" max="1" low=".33" high=".65" optimum="1" id="gap"></meter></div>
 <div id="count"></div><div id="go" aria-hidden="true">出发！</div></div>
 <aside hidden id="stats"><label class="ticket" id="routes">路线<select id="route" aria-label="选择路线"><option value="full">失控购物车 · 100 秒</option><option value="sample">分路与合流 · 12.5 秒</option><option value="drill">折返练习 · 20 秒</option></select></label><pre id="metrics"></pre><button id="download">导出本局记录 ↓</button>

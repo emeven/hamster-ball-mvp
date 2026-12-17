@@ -16,7 +16,10 @@ export function motion(s){
     const end=s.extended?1280:680;
     return ['Crouch',Math.min(age,680)/1000 + Math.max(0,age-end)/1000];
   }
-  return ['Run',t/1000];
+  const r=s.rewards;
+  // Keep the stride phase continuous at both edges of every burst.
+  const bonus=r?.bursts ? .12*((r.bursts-1)*5000+Math.min(5000,Math.max(0,t-r.burstAt))) : 0;
+  return ['Run',(t+bonus)/1000];
 }
 
 export function actor(gltf,i){

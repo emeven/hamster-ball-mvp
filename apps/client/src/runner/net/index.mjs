@@ -1,5 +1,5 @@
 import { baselineId, tuning } from '@hamster/shared/src/runner/weak-network.mjs'
-import { createState, step } from '@hamster/shared/src/runner/sim/index.mjs'
+import { createRun, step } from '@hamster/shared/src/runner/sim/index.mjs'
 import { getLayout, getRows, distanceAt, speedAt } from '@hamster/shared/src/runner/levels/index.mjs'
 
 import { DT as tick, PATH, controls } from '@hamster/shared/src/runner/protocol/index.mjs'
@@ -103,7 +103,7 @@ export function connect({
   function reset() {
     timeline = []
     aligned = planAck = null
-    base = createState(info.mode, info.gap)
+    base = createRun(info.mode, info.gap)
     sealed = {A:0,B:0}
     drawn = null
     snapshotTick = 0
@@ -210,6 +210,14 @@ export function connect({
       inputs.push(peer)
       records.set(id,peer)
     }
+  }
+  function confirmed(msg,time) {
+    if(msg.eventId<=eventId) return
+    eventId = msg.eventId
+    recordNetwork('event',{eventId,at:msg.event.at,delay:time+offset-start-msg.event.at})
+    events.push({eventId,...msg.event})
+    log?.event(msg.event,eventId)
+    onEvent({...msg.event,eventId})
   }
   function receive(msg) {
     const time = lastReceived = now()
@@ -331,6 +339,7 @@ export function connect({
       snapshotTick = msg.tick
       cause ??= 'snapshot'
       sealed = msg.ack
+      if(msg.phase==='paused') for(const cue of msg.cues??[]) confirmed(cue,time)
       eventId = Math.max(eventId,msg.eventId)
       seq = Math.max(seq,msg.last[info.role])
       const wasSyncing = syncing
@@ -415,13 +424,7 @@ export function connect({
           resample(time)
         }
       }
-    } else if (msg.type === 'event' && msg.eventId > eventId) {
-      eventId = msg.eventId
-      recordNetwork('event',{eventId,at:msg.event.at,delay:time+offset-start-msg.event.at})
-      events.push({eventId,...msg.event})
-      log?.event(msg.event,eventId)
-      onEvent({...msg.event,eventId})
-    }
+    } else if (msg.type === 'event') confirmed(msg,time)
   }
   function open() {
     closeRelay()
@@ -507,7 +510,7 @@ export function connect({
     const confirmed = shown && base.hits>shown.display.hits
     const continuous = shown && !confirmed && dt>=0 && dt<150
     const sample = verticalSample(road,state)
-    const display = {...sample,hp:base.hp,hits:base.hits,status:base.status,reason:base.reason,
+    const display = {...sample,rewards:base.rewards,hp:base.hp,hits:base.hits,status:base.status,reason:base.reason,
       x:state.x+(fade>0 ? residual.dx*fade : 0),vx:state.vx,target:state.target,lastLane:state.lastLane,
       y:sample.y+(sample===state && fade>0 ? residual.dy*fade : 0),
       t:target,sampleT:sample.t,roadT,s:road.s,speed:road.speed,gap:road.gap,

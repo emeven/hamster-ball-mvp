@@ -1,9 +1,10 @@
+import {feedback,resetHUD,rewardHUD} from './reward-hud.mjs';
 import {protection} from './protection.mjs';
 import {localGame} from './local.mjs';
 import {lightView} from './view/light.mjs';
 import {connect} from './net/index.mjs';
 import {bind} from './input/index.mjs';
-import {createState} from '@hamster/shared/src/runner/sim/index.mjs';
+import {createRun} from '@hamster/shared/src/runner/sim/index.mjs';
 import {getFinish} from '@hamster/shared/src/runner/levels/index.mjs';
 import {routes,validCode,makeCode} from '@hamster/shared/src/runner/protocol/index.mjs';
 import {unlock,toggle,wheels,sound} from './audio.mjs';
@@ -11,7 +12,7 @@ import {unlock,toggle,wheels,sound} from './audio.mjs';
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const gap = params.get('gap')==='2.16' ? 2.16 : 2.70;
-const idle = createState('full',gap);
+const idle = createRun('full',gap);
 let diagnostics, graphics, client, info, last = 0, refresh = 0, dirty = true, view;
 const guide = {
   A:'左右滑动或按 ← → 换道',
@@ -21,7 +22,9 @@ const seatName = {A:'换道',B:'跳蹲'};
 const fmt = n => Number.isFinite(n) ? Math.round(n)+' ms' : '—';
 const recovery = protection($('hud'),$('count'),()=>client.reconnect(),()=>$('leave').click());
 $('count').setAttribute('role','status');
+function confirmed(e){ sound(e); feedback(e); }
 function change(next) {
+  if(next.phase==='countdown') resetHUD();
   if (info?.phase==='countdown' && next.phase==='running') {
     $('go').getAnimations().forEach(a=>a.cancel());
     $('go').animate([{opacity:1,scale:'.7'},{opacity:1,scale:'1.1',offset:.3},{opacity:0,scale:'1.2'}],520);
@@ -56,6 +59,7 @@ function change(next) {
   const state = done ? client.frame() : null;
   if (done) {
     const result = phase==='won'?'通关':state.reason==='caught'?'被购物车追上':'球体破裂';
+    if(state.rewards) $('guide').textContent=state.rewards.score+' 分 · 瓜子 '+state.rewards.seeds+' · 爆发 '+state.rewards.bursts+' 次';
     $('chapter').textContent = result+' · '+Math.floor(state.s)+' U · '+(state.t/1000).toFixed(2)+' 秒';
   }
   if (screen==='waiting') {
@@ -90,7 +94,7 @@ function change(next) {
   $('ready').parentElement.hidden = !done && screen!=='ready';
   $('leave').textContent = next.local?'返回首页':'退出房间';
   $('role').textContent = next.local?next.label:role+' · '+seatName[role];
-  if (next.local) $('guide').textContent = next.label;
+  if (next.local && !state?.rewards) $('guide').textContent = next.label;
   if (phase==='error') {
     $('room').hidden = true;
     $('join').hidden = false;
@@ -112,7 +116,7 @@ function join(code,intent='join') {
   unlock();
   const options = {code,intent,mode:$('route').value,gap};
   change({...options,phase:'connecting',players:0});
-  client = connect({...options,diagnostics,onChange:change,onEvent:sound});
+  client = connect({...options,diagnostics,onChange:change,onEvent:confirmed});
 }
 $('create').onclick = () => join(makeCode(),'create');
 $('openJoin').onclick = () => {
@@ -142,7 +146,7 @@ $('code').oninput = () => {
 for (const id of ['solo','duo']) $(id).onclick=()=>{
   unlock();
   $('stats').hidden=true;
-  client = localGame(id,$('route').value,gap,change,sound);
+  client = localGame(id,$('route').value,gap,change,confirmed);
   client.ready();
 };
 $('join').onsubmit = e => {e.preventDefault();join($('code').value)};
@@ -202,6 +206,7 @@ function render(now) {
     $('progress').style.width = fraction*100+'%';
     $('distance').textContent = Math.floor(fraction*100)+'%';
     $('life').textContent = '♥'.repeat(state.hp)+'♡'.repeat(5-state.hp);
+    rewardHUD(state);
     $('gap').value = state.gap/state.maxGap;
     if (info.phase==='countdown') $('count').textContent = Math.ceil(state.countdownMs/1000)||'出发！';
     if (info.phase==='paused' && info.plan) {

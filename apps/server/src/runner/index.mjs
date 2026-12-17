@@ -265,6 +265,15 @@ export class Room {
       this.phase = 'running';
       this.notify();
     }
+    // Expiry is a chance to check recovery, not evidence of recovery.
+    // Keep BOTH the periodic and probe paths thin until this seat has
+    // enough recent healthy measurements. Other seats are independent.
+    if (this.phase==='running') for (const {link} of this.seats) {
+      if (!link.thinUntil || now<link.thinUntil) continue;
+      const recent=link.samples.filter(s=>now-s.time<=tuning.stable);
+      link.thinUntil=recent.length>=tuning.samples && link.quality(now,this.waitMs)
+        ? 0 : now+tuning.fast;
+    }
     if (this.phase==='paused' || this.phase==='running') this.net.advance(now);
     if (this.phase !== 'running') return;
     const target = Math.max(this.tick,Math.floor((now-this.start-this.waitMs)/DT));
@@ -316,7 +325,7 @@ export function attachRunner(httpServer) {
     let lastPong = clock(), sentAt = -1, count = 0, since = lastPong;
     // Gateways can answer WS control frames themselves. Keep the heartbeat
     // for liveness, but measure the simulation budget on the game path.
-    let sampleRound = -1;
+    let sampleRound = -1, lastSync;
     const warmup = new Set();
     function probe() {
       const now = clock();
@@ -437,7 +446,15 @@ export function attachRunner(httpServer) {
         depart(true);
         return ws.close();
       }
-      if(m.type==='sync' && codecs.has(ws)) codecs.set(ws,snapshotEncoder());
+      if (m.type==='sync') {
+        // Old clients can request a full reset for every queued snapshot.
+        // Coalesce only explicit duplicate requests on this socket, never
+        // normal snapshots, generation changes, or another player's sync.
+        const scope=[room.round,room.net.generation,room.phase,room.net.planVersion,room.net.version].join('/');
+        if (lastSync?.scope===scope && now-lastSync.at<tuning.fresh) return;
+        lastSync={scope,at:now};
+        if (codecs.has(ws)) codecs.set(ws,snapshotEncoder());
+      }
       if (room.phase === 'countdown') room.advance(now);
       room.command(seat,m);
     });

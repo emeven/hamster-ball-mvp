@@ -105,7 +105,7 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
   cart.scale.set(5,1,2.6);
   for(const wheel of wheels) wheel.scale.set(.68,1,1.5);
 
-  let mall,districts;
+  let mall,districts,art;
   canvas.dataset.mall='loading';
   const read=async path=>(await assets).loadAsset(path,()=>disposed);
   const library=import('./mall.mjs')
@@ -133,7 +133,18 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
       canvas.dataset.level='r3';
       invalidate();
     }).catch(error=>console.warn('四区资源未加载',error));
-  const ready=Promise.all([cast,library,level]);
+  // Optional art never gates rendering of the underlying R3 districts.
+  const kit=import('./art.mjs').then(m=>m.loadArt(read,()=>disposed))
+    .then(async next=>{
+      await level;
+      if(disposed || !districts) return next.dispose();
+      districts.install(next);
+      art=next;
+      scene.add(art.root);
+      canvas.dataset.art=String(art.count);
+      invalidate();
+    }).catch(error=>console.warn('ART-004 部分资源不可用',error));
+  const ready=Promise.all([cast,library,level,kit]);
 
   function layout({mode,s}){
     for (let i=0;i<sections.length;i++) sections[i].position.z=(s-6*i+114)%60-54;
@@ -212,20 +223,15 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
     const squash=.6*low+.093*Math.sin(landed*6)*landed+.16*shock;
     ball.position.set(x,y+(1-squash)*.5,0);
     ball.scale.set(1+squash*.13,1-squash,1+squash*.13);
-    const age=t-(r?.burstAt??-10000);
+    const age=fx?.age ?? t-(r?.burstAt??-10000);
     shell.material.uniforms.power.value=age<5000?(age<4000?1:.64+.36*Math.cos(age*.026))
       :age<5500 || r?.item==='shield'?-1:0;
     shell.material.uniforms.roll.value=s*2;
     shell.material.uniforms.damage.value=(5-hp)/4;
     shell.material.uniforms.impact.value=shock;
     tilt+=(Math.sign(vx)-tilt)*clamp(dt*22);
-    // ART-004 placeholder on the two visual roots. Never modify clip time,
-    // the ball or the collision pose. Yield to every non-running action.
-    const cheer=fx?.bonus?.team && pose==='run' && !y && t-hitAt>=560 ?
-      Math.sin(Math.PI*clamp((t-fx.bonus.at)/390)) : 0;
     mice.forEach((m,i)=>{
-      m.body.rotation.z=(i?1:-1)*.14*cheer;
-      if(m.sample){m.sample(state);return;}
+      if(m.sample){m.sample(state,fx);return;}
       const look=i===0?Math.max(shock,clamp((danger-.5)*2)):shock*.55;
       m.animate(t/1000,clamp(y*2),low,tilt,shock,look);
     });
@@ -269,10 +275,12 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
       }
     }
     map.update(panel ? [] : getRows(state.mode),s,w,h,r,r3?districts.dynamic:null);
+    art?.update(ball,camera,r3 && r,fx,districts.pullTarget,compact || reduced);
     renderer.render(scene,camera);
   }
   function dispose(){
     disposed=true;
+    art?.dispose();
     districts?.dispose();
     mall?.dispose();
     mice.forEach(m=>m.dispose?.());

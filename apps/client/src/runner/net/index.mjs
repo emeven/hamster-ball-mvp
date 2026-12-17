@@ -152,9 +152,9 @@ export function connect({
     }
     channel.onclose = () => { if (channel===relay) relay = null }
   }
-  function close() {
+  function close(explicit = true) {
     if (stopped) return
-    const sent = write({type:'leave'})
+    const sent = explicit && write({type:'leave'})
     log?.stop('close')
     stopped = true
     closeRelay()
@@ -169,7 +169,7 @@ export function connect({
     socket?.close()
   }
   function fail(message) {
-    close()
+    close(false)
     info = {...info,phase:'error',message}
     onChange({...info})
   }

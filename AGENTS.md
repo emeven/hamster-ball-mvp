@@ -1,5 +1,21 @@
 # 鼠鼠大逃亡 · 研发约定
 
+## V0.3 按服务器编号查问题
+
+- 在 Squeak Out 对话中，用户发来 8 位服务器问题编号（含单独的 `12345678` 或 `#12345678`）时，直接查询该条报告并分析。只查用户提供的编号。6 位房间号和“本机”编号不能用于查询。
+- 从仓库根目录运行以下命令，将示例数字换成实际编号。先取证再发布，避免重启清空报告。原始 JSON 只放在仓库外的私有临时目录，按需要用 `network`、`timeline`、`diff` 或 `replay` 分析。
+
+```sh
+ID=12345678
+OUT="$(mktemp -d)/incident.json"
+SQUEAK_SERVER=https://squeak-out-s1.onrender.com node --use-env-proxy --use-system-ca tools/runner-diagnostics/fetch.mjs "$ID" "$OUT" &&
+  node tools/runner-diagnostics/index.mjs "$OUT" summary
+```
+
+- 仅在授权环境使用。工具优先读取运行时密钥 `SQUEAK_READER_PEM`，未设置时读取 `SQUEAK_READER_FILE` 指定的文件，默认文件为仓库上一级的 `.squeak-reader.pem`。不要打印私钥、环境变量值、签名或完整日志，不要把它们写进聊天或提交到仓库。
+- 密钥缺失时，请用户在自己信任的 Codex 环境中绑定已有 Ed25519 私钥，勿要求粘贴到聊天。遇到 403 用 `node tools/runner-diagnostics/fetch.mjs --fingerprint` 核对公钥指纹及系统时间，勿用 `--init` 替换密钥。遇到 404 说明该编号当前不可用，全服仅保留最近 3 条手动上报，休眠或重新部署后会清空。此时可请用户提供同局本机导出或新的上报编号。
+- 对照 A、B 和服务器时间线，说明证据、缺失来源及尚未证实的判断。缺少服务器记录时不能声称已做权威重放。详见[诊断测试说明](tests/runner/diagnostics/README.md)。
+
 ## V0.3 文档维护 · DEC-020
 
 00–08 各部门已获授权通过文档分支和 PR 维护本部门的正式文档。开始前读取[目录与交付流程](docs/README.md)和[决策记录](docs/00-project/decisions.md)。部门交接单只发目标对话，不作为独立文件入库。先将长期决策、约束和待验证事项写入正式文档，在 PR 描述中记录变更与验证范围。按 DEC-020 核验通过的纯文档 PR 可直接合并，无需再次请示。合并后回读 main 并附正式链接。不得直接推送 main、修改程序或配置、手动部署。

@@ -67,6 +67,8 @@ async function run() {
   if (!selected.length || o.out && selected.length!==1) throw Error('请用 --number 选一条问题')
   for (const f of selected) {
     validate(f)
+    // A shared report code is a credential. Keep it out of summaries and slices.
+    delete f.incident.reportId
     const {incident,summary,missingData}=report(f.incident,f)
     if (command==='replay') {
       const result=replay(f)

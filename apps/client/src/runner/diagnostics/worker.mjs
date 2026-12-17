@@ -1,5 +1,5 @@
 // Worker modules do not inherit document import maps.
-import {limits, cleanNote, sources, idPattern, VERSION} from '../shared/diagnostics/index.mjs'
+import {limits, cleanNote, sources, idPattern, validReportCode, VERSION} from '../shared/diagnostics/index.mjs'
 import {Inbox,Outbox} from '../shared/diagnostics/transport.mjs'
 import {safePeer} from '../shared/diagnostics/privacy.mjs'
 import {report} from '../shared/diagnostics/report.mjs'
@@ -78,7 +78,8 @@ async function download(id) {
       try { parts[name] = await decode(b) } catch { /* report missing source */ }
     }
     if (chunks.length>1) chunks.push(',')
-    chunks.push(new Blob([JSON.stringify(report({...incident,number},parts))]))
+    const {reportId,...local}=incident
+    chunks.push(new Blob([JSON.stringify(report({...local,number},parts))]))
   }
   if (!id) chunks.push(']')
   const stamp = new Date(items.at(-1).incident.created).toISOString().slice(0,19).replace(/[-:]/g,'').replace('T','_')
@@ -106,7 +107,7 @@ function connect(c) {
       postMessage(m)
       enqueue(()=>update(id,x=>Object.assign(x.incident,m.mark)))
     } else if (m.type==='archived' && pending.get(m.id)?.manual &&
-               /^[0-9]{8}$/.test(m.code) && [1,2,3].includes(m.count)) {
+               validReportCode(m.code) && [1,2,3].includes(m.count)) {
       enqueue(async ()=>{
         const item=await update(m.id,x=>{
           x.incident.reportId=m.code

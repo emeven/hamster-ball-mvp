@@ -2,17 +2,26 @@
 // never taken from an untrusted client's incidentId or local ordinal.
 import {randomInt} from 'node:crypto'
 import {gzipSync,gunzipSync} from 'node:zlib'
-import {limits,sources,VERSION} from '../../../../../packages/shared/src/runner/diagnostics/index.mjs'
+import {limits,sources,validReportCode,VERSION} from '../../../../../packages/shared/src/runner/diagnostics/index.mjs'
 import {safePeer} from '../../../../../packages/shared/src/runner/diagnostics/privacy.mjs'
 import {report} from '../../../../../packages/shared/src/runner/diagnostics/report.mjs'
 
 export const capacity = 3
+const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+function newCode() {
+  // Uniform over mixed 16-character codes. No time, room or player data.
+  let code
+  do {
+    code=Array.from({length:16},()=>alphabet[randomInt(alphabet.length)]).join('')
+  } while (!validReportCode(code))
+  return code
+}
 let previous = 0
 export function ticket(mark,roomId) {
   if (!mark.manual) return
   const created = Date.now()
   previous = Math.max(previous+1,created*1000)
-  return {code:String(randomInt(10000000,100000000)),created,order:previous,roomId,mark}
+  return {code:newCode(),created,order:previous,roomId,mark}
 }
 
 export class Recent {
@@ -42,7 +51,8 @@ function decode(bytes) {
 // Run validation, canonicalization and JSON assembly off the game thread.
 // Never store original gzip headers or free-form fields from the client.
 export async function save(store,{info,source,bytes}) {
-  if (!info?.mark.manual || !sources.includes(source) || !bytes?.length || bytes.length>limits.chunk*limits.chunks)
+  if (!info?.mark.manual || !validReportCode(info.code) || !sources.includes(source) ||
+      !bytes?.length || bytes.length>limits.chunk*limits.chunks)
     throw Error('Invalid upload')
   const part=decode(bytes)
   if (part.mark?.incidentId!==info.mark.incidentId || part.meta?.roomId!==info.roomId ||
@@ -57,12 +67,16 @@ export async function save(store,{info,source,bytes}) {
   return store.put(info,source,gzipSync(JSON.stringify(part),{level:3}))
 }
 
+// Keep incidentId for matching the three sources. Room/session identifiers
+// are only needed for ingestion and must not link different shared reports.
+const privateFields=new Set(['roomId','sessionId','token','ip','userAgent','note','authorization'])
 export async function read(store,code) {
+  if (!validReportCode(code)) return null
   const entry=await store.get(code)
   if (!entry) return null
   const {info,parts}=entry
   const data={}
   for (const source of sources) if (parts[source]) data[source]=decode(parts[source])
   const file=report({...info.mark,reportId:code,created:info.created},data)
-  return gzipSync(JSON.stringify(file),{level:3})
+  return gzipSync(JSON.stringify(file,(k,v)=>privateFields.has(k)?undefined:v),{level:3})
 }

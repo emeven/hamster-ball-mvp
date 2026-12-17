@@ -91,12 +91,12 @@ export class Room {
     return {type:'snap',unstable,cues,...this.net.fields(),round,start,phase,state,tick,eventId,waitMs,ack,last,pending,executedAt,now};
   }
 
-  notify() {
+  notify(peerLeft=false) {
     this.log.phase();
     const {code,mode,gap,round,phase,layout,start,waitMs} = this;
     const players = this.seats.filter(s => s.ws).length;
     for (const seat of this.seats) {
-      send(seat.ws, {type:'info',...this.net.fields(),voided:this.net.voided,code,mode,gap,round,phase,layout,start,waitMs,players,
+      send(seat.ws, {type:'info',peerLeft:peerLeft||undefined,...this.net.fields(),voided:this.net.voided,code,mode,gap,round,phase,layout,start,waitMs,players,
         revision:this.revision,requestId:seat.requestId,ready:seat.ready, otherReady:this.seats.some(s => s !== seat && s.ready),
         role:seat.role,token:seat.token,relayKey:seat.relayKey,now:clock()});
     }
@@ -138,6 +138,9 @@ export class Room {
   }
 
   disconnect(seat, leave) {
+    // Expiry and lobby replacement also release seats, but only an explicit
+    // leave has a current primary socket. Never label a timeout as a choice.
+    const peerLeft = leave && !!seat.ws && !canPrepare(this.phase);
     this.log.add('DISCONNECT',{role:seat.role,leave});
     this.log.detach(seat);
     detachRelay(seat);
@@ -156,7 +159,7 @@ export class Room {
     } else if (this.phase === 'paused') {
       this.net.cancel('disconnect',clock());
     }
-    this.notify();
+    this.notify(peerLeft);
   }
 
   command(seat, m) {

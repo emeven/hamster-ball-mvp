@@ -41,6 +41,21 @@ function sceneStatus() {
   const {level,cast} = $('game').dataset;
   return level==='r3' && cast==='2'?'':'简化版';
 }
+const exitPrompt = $('exitPrompt');
+let peerNoticeTimer;
+function updateExit(next,screen) {
+  const canExit = !next.local && ['countdown','running'].includes(next.phase);
+  $('exitRun').hidden = !canExit;
+  if (!canExit && exitPrompt.open) exitPrompt.close();
+  if (screen!=='waiting') $('peerLeft').hidden = true;
+  if (screen==='waiting' && next.peerLeft) {
+    resetHUD();
+    $('stats').hidden = true;
+    $('peerLeft').hidden = false;
+    clearTimeout(peerNoticeTimer);
+    peerNoticeTimer = setTimeout(()=>$('peerLeft').hidden=true,2500);
+  }
+}
 function change(next) {
   if(next.phase==='countdown') resetHUD();
   if (info?.phase==='countdown' && next.phase==='running') {
@@ -52,6 +67,7 @@ function change(next) {
   const {phase,role,mode,code,players,ready,otherReady} = next;
   const screen = phase==='waiting' ? (players<2?'waiting':'ready') : phase;
   document.body.dataset.screen = screen;
+  updateExit(next,screen);
   $('routes').hidden = true;
   $('join').hidden = true;
   $('invite').hidden = screen!=='waiting';
@@ -169,9 +185,22 @@ for (const id of ['solo','duo']) $(id).onclick=()=>{
 $('join').onsubmit = e => {e.preventDefault();join($('code').value)};
 $('ready').onclick = () => {unlock();info.ready?client.cancelReady():client.ready()};
 $('swap').onclick = () => client.swap();
+$('exitRun').onclick = () => {
+  $('stats').hidden = true;
+  exitPrompt.showModal();
+};
+$('stay').onclick = () => exitPrompt.close();
+$('confirmExit').onclick = () => {
+  if (!exitPrompt.open || $('exitRun').hidden) return;
+  exitPrompt.close();
+  $('leave').click();
+};
+exitPrompt.onkeydown = e => {
+  if (e.repeat && ['Enter',' '].includes(e.key)) e.preventDefault();
+};
 $('leave').onclick = async () => {
   if ($('leave').disabled) return;
-  $('leave').disabled=true;
+  $('leave').disabled=$('exitRun').disabled=true;
   await client.close();
   location.replace(location.pathname);
 };
@@ -279,7 +308,7 @@ try {
       diagnostics = setup(view,graphics,params.get('diag')==='60'?60:30);
     } catch { console.warn('诊断不可用'); }
   }
-  bind($('game'),(...args)=>client?.send(...args),diagnostics);
+  bind($('game'),(...args)=>!exitPrompt.open && client?.send(...args),diagnostics);
   window.addEventListener('resize',()=>dirty=true);
   $('notice').hidden = true;
   $('create').disabled = $('openJoin').disabled = false;

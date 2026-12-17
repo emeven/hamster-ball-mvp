@@ -9,7 +9,13 @@
 <canvas id="game" aria-label="三跑道商场"></canvas>
 <div id="shade"><div id="mall"></div></div>
 <header><div class="brand"><b>●</b> SQUEAK <i>OUT!</i></div>
-<div class="tools"><button id="sound" aria-label="切换声音">声音 开</button><button id="mark" type="button" hidden>记录问题</button><button id="net" aria-label="网络指标">信号</button></div></header>
+<div class="tools"><button id="sound" aria-label="切换声音">声音 开</button><button id="mark" type="button" hidden>记录问题</button><button id="net" aria-label="网络指标">信号</button><button id="exitRun" type="button" aria-label="退出本局" hidden>退出</button></div></header>
+<dialog id="exitPrompt" aria-labelledby="exitTitle" aria-describedby="exitNote">
+<h2 id="exitTitle">确定退出本局？</h2>
+<p id="exitNote">对局仍在继续。确认退出后，本局结束，队友将回到原房间等待。</p>
+<button type="button" class="gold" id="stay" autofocus>继续游戏</button><button type="button" id="confirmExit">确认退出</button>
+</dialog>
+<div id="peerLeft" role="status" hidden>队友已退出</div>
 <div id="panel">
 <section id="home">
 <h1 aria-label="Squeak Out! 鼠鼠大逃亡"></h1>

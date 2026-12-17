@@ -593,3 +593,34 @@ test('duplicate sync requests on one primary do not force repeated full snapshot
     assert.ok(replies[0].state.rewards);
   }
 });
+
+for (const exiting of ['A','B']) test('confirmed exit during run by '+exiting+' resets room and allows replacement',async t=>{
+  const {url}=await fixture(t);
+  const code='018249', open=intent=>openPeer(url,{code,mode:'full',intent,snapshotRefs:1});
+  const a=await open('create'), b=await open('join');
+  await until(()=>a.info().players===2,'paired');
+  const ready=p=>p.send({type:'ready',requestId:1,revision:p.info().revision,round:p.info().round,layout:p.info().layout});
+  ready(a); ready(b);
+  const [leaving,other]=exiting==='A'?[a,b]:[b,a];
+  await until(()=>other.messages.some(m=>m.type==='snap' && m.phase==='running' && m.tick>12),'running');
+  const before=other.info();
+  leaving.send({type:'leave'});
+  await until(()=>other.info().players===1 && other.messages.some(m=>m.type==='snap' && m.phase==='waiting' && m.round>before.round),'reset');
+  const current=other.info(), snap=other.messages.findLast(m=>m.type==='snap');
+  assert.equal(current.code,code);
+  assert.equal(current.role,before.role);
+  assert.equal(current.token,before.token);
+  assert.equal(current.peerLeft,true);
+  assert.equal(current.phase,'waiting');
+  assert.equal(current.ready,false);
+  assert.equal(snap.tick,0);
+  assert.equal(snap.state.s,0);
+  assert.equal(snap.state.rewards.score,0);
+  assert.equal(snap.state.rewards.item,null);
+  const replacement=await open('join');
+  await until(()=>other.info().players===2,'replacement');
+  assert.equal(replacement.info().role,exiting);
+  assert.equal(replacement.info().ready,false);
+  assert.equal(other.info().peerLeft,undefined);
+  assert.equal(other.messages.filter(m=>m.peerLeft).length,1);
+});

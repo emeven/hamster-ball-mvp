@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { attachRunner, waitSteps } from '../../apps/server/src/runner/index.mjs';
 import { connect } from '../../apps/client/src/runner/net/index.mjs';
 import { baselineId, tuning } from '../../packages/shared/src/runner/weak-network.mjs';
+import { snapshotDecoder } from '../../packages/shared/src/runner/protocol/index.mjs';
 import { getLayout, getScript, distanceAt } from '../../packages/shared/src/runner/levels/index.mjs';
 
 async function until(predicate, label, limit = 6000) {
@@ -67,8 +68,9 @@ async function openPeer(endpoint, join) {
   const ws = new WebSocket(endpoint), messages = [];
   const send = m=>ws.send(JSON.stringify(m));
   const info = ()=>messages.findLast(m=>m.type==='info');
+  const decode=snapshotDecoder();
   ws.onmessage = e=>{
-    const m = JSON.parse(e.data);
+    const m = decode(JSON.parse(e.data));
     if (m.type!=='probe') return messages.push(m);
     const local = performance.now();
     send(m.id==null ? m : {...m,local,corrected:local});
@@ -538,7 +540,7 @@ test('peer relay: single use, read-only, isolated from seats and tied to its pri
 test('TECH-007 R12 burst break, disconnect, frozen rewards and resume',{skip:!process.env.RUNNER_RECOVERY},async t=>{
   const {url}=await fixture(t);
   const code='714329',mode='full';
-  const open=token=>openPeer(url,{code,mode,token});
+  const open=token=>openPeer(url,{code,mode,token,snapshotRefs:1});
   const a=await open(), b=await open();
   await until(()=>a.info().players===2,'paired');
   for(const p of [a,b]) p.send({type:'ready',requestId:1,revision:p.info().revision,round:0,layout:getLayout(mode)});
@@ -561,6 +563,8 @@ test('TECH-007 R12 burst break, disconnect, frozen rewards and resume',{skip:!pr
   await recover(t,[a,resumed],round,generation);
   const checkpoint=resumed.messages.find(m=>m.type==='snap' && m.phase==='paused');
   assert.deepEqual(checkpoint.state,frozen.state);
+  assert.ok(checkpoint.fullKey);
+  assert.ok(resumed.messages.some(m=>m.phase==='paused' && m.repeatKey));
   assert.ok(checkpoint.cues.some(c=>c.event.type==='break'));
   const commit=resumed.messages.find(m=>m.type==='snap' && m.phase==='running');
   assert.deepEqual(commit.state.rewards,frozen.state.rewards);

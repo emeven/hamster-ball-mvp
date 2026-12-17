@@ -2,7 +2,7 @@ import { baselineId, tuning } from '@hamster/shared/src/runner/weak-network.mjs'
 import { createRun, step } from '@hamster/shared/src/runner/sim/index.mjs'
 import { getLayout, getRows, distanceAt, speedAt } from '@hamster/shared/src/runner/levels/index.mjs'
 
-import { DT as tick, PATH, controls } from '@hamster/shared/src/runner/protocol/index.mjs'
+import { DT as tick, PATH, controls, snapshotDecoder } from '@hamster/shared/src/runner/protocol/index.mjs'
 
 const now = () => performance.now()
 const clockTolerance = 1 // ms, allow for browser clock quantization
@@ -438,10 +438,21 @@ export function connect({
     let ended = false
     current.onopen = () => {
       if (ended || current!==socket || stopped) return
-      write({type:'join',intent,code,mode,gap,token,relay:true,diagnostics:log?true:undefined})
+      write({type:'join',intent,code,mode,gap,token,relay:true,snapshotRefs:1,diagnostics:log?true:undefined})
       ping()
     }
-    current.onmessage = e => { if (!ended && current===socket && !stopped) receive(JSON.parse(e.data)) }
+    const decode=snapshotDecoder()
+    let resync=false
+    current.onmessage = e => {
+      if (ended || current!==socket || stopped) return
+      const m=decode(JSON.parse(e.data))
+      if (!m) {
+        if(!resync) resync=write({type:'sync'})
+        return
+      }
+      if (m.type==='snap') resync=false
+      receive(m)
+    }
     current.onerror = ()=>{ if (current===socket) log?.error('websocket') }
     function disconnected(event) {
       if (ended || current!==socket) return

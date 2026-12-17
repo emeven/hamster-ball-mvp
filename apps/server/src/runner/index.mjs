@@ -8,7 +8,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { createRun, step } from '../../../../packages/shared/src/runner/sim/index.mjs';
 import { getLayout } from '../../../../packages/shared/src/runner/levels/index.mjs';
 
-import { DT, controls, PATH, validCode } from '../../../../packages/shared/src/runner/protocol/index.mjs';
+import { DT, controls, PATH, validCode, snapshotEncoder } from '../../../../packages/shared/src/runner/protocol/index.mjs';
 const clock = () => performance.now();
 
 const canPrepare = phase => ['waiting', 'won', 'lost'].includes(phase);
@@ -29,10 +29,12 @@ export function waitSteps(a, b) {
   return rtt <= 60 ? 3 : rtt <= 120 ? 5 : rtt <= 200 ? 8 : 12;
 }
 
+const codecs=new WeakMap();
 function send(ws, message) {
   if (ws?.readyState !== WebSocket.OPEN) return;
   if (ws.bufferedAmount > 512 * 1024) return ws.terminate();
-  ws.send(JSON.stringify(message));
+  const encode=codecs.get(ws);
+  ws.send(JSON.stringify(encode?encode(message):message));
 }
 
 function detachRelay(seat) {
@@ -409,6 +411,7 @@ export function attachRunner(httpServer) {
             rooms.set(m.code,room);
           }
         }
+        if(m.snapshotRefs===1) codecs.set(ws,snapshotEncoder());
         seat = room?.join(ws,m.token,m.relay===true);
         if (!seat) {
           const protectedRun = room?.phase==='paused' && room.seats.some(s=>!s.ws);
@@ -434,6 +437,7 @@ export function attachRunner(httpServer) {
         depart(true);
         return ws.close();
       }
+      if(m.type==='sync' && codecs.has(ws)) codecs.set(ws,snapshotEncoder());
       if (room.phase === 'countdown') room.advance(now);
       room.command(seat,m);
     });

@@ -1,3 +1,4 @@
+import {previewBox} from '../reward-hud.mjs';
 import {pickups} from '@hamster/shared/src/runner/sim/rewards.mjs';
 import {getRows,distanceAt} from '@hamster/shared/src/runner/levels/index.mjs';
 
@@ -33,7 +34,7 @@ export function lightView(canvas) {
     c.restore();
   }
   let ballX,ballY;
-  return {projection:()=>({ballX,ballY,camera:null,fov:null}),render(state,dt,panel){
+  return {projection:()=>({ballX,ballY,camera:null,fov:null}),render(state,dt,panel,won,fx){
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w || !h) return;
     if(canvas.width!==w || canvas.height!==h){canvas.width=w;canvas.height=h}
@@ -55,7 +56,8 @@ export function lightView(canvas) {
         box(mid+side*a*.625-a*.019,b,.038*a,a*.29,cream);
       }
     }
-    oval(mid,h,road*2,h*(.04+.22*(1-gap/maxGap)),'#502d3977');
+    const ratio=fx?.ratio ?? gap/maxGap;
+    if(ratio<=.5) oval(mid,h,road*2,h*(.04+.22*(1-ratio)),'#502d3977');
     const r=state.rewards;
     const rows=getRows(mode).filter(row=>(r ? row.start-.375-s<=15.84*(row.at-row.readAt)/1000 :
       s>=distanceAt(row.readAt)) && row.end>=s-.375).map(row=>({...row,lanes:row.lanes.map(
@@ -107,7 +109,7 @@ export function lightView(canvas) {
     c.restore();
     rows.slice(0,3).forEach((row,i)=>{
       row.lanes.forEach((k,l)=>{
-        const px=10+l*27,py=110-i*25;
+        const px=(r?previewBox.left:10)+l*27,py=(r?previewBox.top:86)+(Math.min(3,rows.length)-1-i)*25;
         box(px,py,26,24,k==='bar'?mint:k==='low'?red:k?'#98412f':'#173b44cc',4);
         c.fillStyle=cream;c.textAlign='center';c.textBaseline='middle';
         c.font='bold 18px sans-serif';

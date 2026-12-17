@@ -677,6 +677,7 @@ export function connect({
       previousSocket?.close()
     },
     send,close,frame,submitted,metrics,
+    authority:()=>base,
     report:()=>structuredClone({info,timeline,metrics:metrics(),inputs,events,state:base,layout,corrections})
   }
 }

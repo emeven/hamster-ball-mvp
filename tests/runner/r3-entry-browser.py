@@ -69,9 +69,11 @@ with sync_playwright() as pw:
           squeakReport().state.rewards && !document.querySelector('#tally').hidden &&
           document.querySelector('#sunflower').textContent.includes('瓜子')""")
         assert p.locator(r3).count()
-        p.screenshot(path=out/(name+'.png'))
         print('PASS',name,'3D full, two characters, districts, rewards',flush=True)
-    for p in [a,b]:
+    # A software WebGL screenshot can outlast an unattended run. Assert
+    # both live HUDs before either screen capture blocks the test driver.
+    for p, name in [(a,'host'), (b,'invite')]:
+        p.screenshot(path=out/(name+'.png'))
         print(p.evaluate("""()=>{const {info,metrics,timeline} = squeakReport()
           return {phase:info.phase, longFrames:metrics.longFrames, rtt:metrics.rtt,
             pauses:timeline.filter(t=>t.kind==='phase' && t.phase==='paused').map(t=>t.reason)}}"""))

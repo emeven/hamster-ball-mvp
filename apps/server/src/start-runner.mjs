@@ -10,6 +10,7 @@ app.disable('x-powered-by');
 installReader(app);
 app.get('/', (_, res) => res.redirect('/v3/'));
 app.get('/health', (_, res) => res.json({ok:true, service:'squeak-out-runner'}));
+app.use('/v3/assets/ui-004', express.static(dir('../../client/public/assets/ui-004/')));
 app.use('/v3/assets/level-004', express.static(dir('../../client/public/assets/level-004/')));
 app.use('/v3/assets/level-003', express.static(dir('../../client/public/assets/level-003/')));
 app.use('/v3/assets/characters', express.static(dir('../../client/public/v3/assets/characters/')));

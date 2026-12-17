@@ -1,3 +1,4 @@
+import {previewBox} from '../reward-hud.mjs';
 import * as T from 'three';
 import {distanceAt} from '@hamster/shared/src/runner/levels/index.mjs';
 
@@ -32,7 +33,9 @@ export function preview(camera) {
     const frame=2*Math.tan(camera.fov*Math.PI/360);
     const scale=Math.min(108,width*.235,height*.2)/height*frame;
     sign.scale.set(scale,scale*256/288,1);
-    sign.position.set(-.47*camera.aspect*frame,frame*(.5-Math.max(.112,(width<=600?96:66)/height)),-1);
+    const top=r?previewBox.top:Math.max(86,height*.112);
+    const left=r?previewBox.left:width*.03;
+    sign.position.set((left/width-.5)*camera.aspect*frame,frame*(.5-top/height),-1);
     const id=next.map(row=>row.id).join()+'|'+(incoming?.length||0)+'|'+Object.keys(r?.broken??{}).join();
     if(last===id)return;
     last=id;

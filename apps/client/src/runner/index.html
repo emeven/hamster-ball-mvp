@@ -4,12 +4,13 @@
 <title>鼠鼠大逃亡 · Squeak Out</title>
 <link rel="stylesheet" href="./style.css">
 <script type="importmap">{"imports":{"@hamster/shared/src/runner/":"./shared/","three":"./three/three.module.min.js"}}</script>
-<link rel="stylesheet" href="./lobby.css"></head>
+<link rel="stylesheet" href="./lobby.css">
+<link rel="stylesheet" href="./hud.css"></head>
 <body data-screen="home">
 <canvas id="game" aria-label="三跑道商场"></canvas>
 <div id="shade"><div id="mall"></div></div>
 <header><div class="brand"><b>●</b> SQUEAK <i>OUT!</i></div>
-<div class="tools"><button id="sound" aria-label="切换声音">声音 开</button><button id="mark" type="button" hidden>记录问题</button><button id="net" aria-label="网络指标">信号</button><button id="exitRun" type="button" aria-label="退出本局" hidden>退出</button></div></header>
+<div class="tools"><button id="sound" aria-pressed="true" aria-label="切换声音">声音 开</button><button id="mark" aria-label="记录问题" type="button" hidden>记录问题</button><button id="net" aria-label="网络指标">信号</button><button id="exitRun" type="button" aria-label="退出本局" hidden>退出</button></div></header>
 <dialog id="exitPrompt" aria-labelledby="exitTitle" aria-describedby="exitNote">
 <h2 id="exitTitle">确定退出本局？</h2>
 <p id="exitNote">对局仍在继续。确认退出后，本局结束，队友将回到原房间等待。</p>
@@ -45,14 +46,25 @@
 </div>
 <div id="notice" role="status">正在打开商场…</div>
 <div id="hud" hidden>
-<div class="track"><div id="progress"></div></div>
-<div class="status"><b id="role"></b><span id="distance"></span><span id="life"></span></div>
-<div id="tally" hidden>
-  <div class="totals"><b id="score"></b><span id="sunflower"></span><span id="combo"></span></div>
-  <div class="effects"><span id="charge"></span><i><i id="chargeFill"></i></i><b id="slot"></b></div>
-  <div id="bonus" hidden></div>
+<div id="chase" aria-hidden="true"><img id="basket" src="./assets/ui-004/hud/cart-r3.webp" alt=""></div>
+<div id="streaks" aria-hidden="true" hidden></div>
+<div id="safeHUD">
+  <div id="chapterRail"><div id="progress"></div><span id="distance"></span></div>
+  <div id="health"><span id="life"></span><b id="role"></b></div>
+  <div id="tally" hidden>
+    <div id="board">
+      <span class="sr">积分</span><b id="score"></b>
+      <span id="sunflower"><span class="sr">瓜子</span><b id="seeds"></b></span>
+      <div id="chargeFill"></div><b id="charge"></b>
+    </div>
+    <div id="chain">
+      <div id="combo" hidden><b id="numberCombo"></b> Combo <b id="factor"></b><i aria-hidden="true">✦</i></div>
+      <span id="slot" hidden><img alt=""><b></b></span>
+    </div>
+    <div id="bonus" hidden><img alt=""><b></b></div>
+    <div id="effect" hidden></div>
+  </div>
 </div>
-<div class="pursuit">购物车 <meter min="0" max="1" low=".33" high=".65" optimum="1" id="gap"></meter></div>
 <div id="count"></div><div id="go" aria-hidden="true">出发！</div></div>
 <aside hidden id="stats"><label class="ticket" id="routes">路线<select id="route" aria-label="选择路线"><option value="full">失控购物车 · 100 秒</option><option value="sample">分路与合流 · 12.5 秒</option><option value="drill">折返练习 · 20 秒</option></select></label><pre id="metrics"></pre><button id="download">导出本局记录 ↓</button>
 <div hidden id="diagnostics">

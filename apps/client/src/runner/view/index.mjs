@@ -168,7 +168,7 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
 
   let width=0,height=0,tilt=0,compact=false;
   let slow=0,samples=0,reduced=lowPower;
-  function render(state,dt=1/60,panel=null,won=false){
+  function render(state,dt=1/60,panel=null,won=false,fx=null){
     if(!state) return;
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!(w&&h)) return;
@@ -205,7 +205,7 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
     if(r3) districts.update(state,won,compact);
     else if(mall) mall.update(state,won,compact);
     else layout(state);
-    const danger=clamp(1-gap/maxGap);
+    const danger=clamp(1-(fx?.ratio ?? gap/maxGap));
     const shock=clamp(1-(t-hitAt)/260);
     const landed=t>=landAt?clamp(1-(t-landAt)/156):0;
     const low=pose==='crouch'?clamp((t-crouchAt)/80):clamp((.85-state.height)/.51);
@@ -219,7 +219,12 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
     shell.material.uniforms.damage.value=(5-hp)/4;
     shell.material.uniforms.impact.value=shock;
     tilt+=(Math.sign(vx)-tilt)*clamp(dt*22);
+    // ART-004 placeholder on the two visual roots. Never modify clip time,
+    // the ball or the collision pose. Yield to every non-running action.
+    const cheer=fx?.bonus?.team && pose==='run' && !y && t-hitAt>=560 ?
+      Math.sin(Math.PI*clamp((t-fx.bonus.at)/390)) : 0;
     mice.forEach((m,i)=>{
+      m.body.rotation.z=(i?1:-1)*.14*cheer;
       if(m.sample){m.sample(state);return;}
       const look=i===0?Math.max(shock,clamp((danger-.5)*2)):shock*.55;
       m.animate(t/1000,clamp(y*2),low,tilt,shock,look);
@@ -228,10 +233,10 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
     ground.scale.set(1.32+y*.26,1,1.24+y*.26);
     ground.material.opacity=.66-.35*y;
     cart.position.z=1.75-danger*1.55;
-    cart.material.opacity=.22+danger*.47;
+    cart.material.opacity=danger<.5?0:.22+danger*.47;
     wheels.forEach((wheel,i)=>{
       wheel.position.set((i?1:-1)*1.24,.021,cart.position.z-.54);
-      wheel.material.opacity=.35+danger*.45;
+      wheel.material.opacity=danger<.5?0:.35+danger*.45;
     });
     const u=(speedAt(t)-8)/6.4;
     if(camera.view?.enabled) camera.clearViewOffset();

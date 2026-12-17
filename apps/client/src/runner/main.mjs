@@ -1,4 +1,5 @@
-import {feedback,resetHUD,rewardHUD} from './reward-hud.mjs';
+import {createFeedback} from './feedback.mjs';
+import {resetHUD,rewardHUD} from './reward-hud.mjs';
 import {protection} from './protection.mjs';
 import {localGame} from './local.mjs';
 import {lightView} from './view/light.mjs';
@@ -7,7 +8,7 @@ import {bind} from './input/index.mjs';
 import {createRun} from '@hamster/shared/src/runner/sim/index.mjs';
 import {getFinish} from '@hamster/shared/src/runner/levels/index.mjs';
 import {routes,validCode,makeCode} from '@hamster/shared/src/runner/protocol/index.mjs';
-import {unlock,toggle,wheels,sound} from './audio.mjs';
+import {unlock,toggle,mix,silence,finish} from './audio.mjs';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -22,7 +23,25 @@ const seatName = {A:'换道',B:'跳蹲'};
 const fmt = n => Number.isFinite(n) ? Math.round(n)+' ms' : '—';
 const recovery = protection($('hud'),$('count'),()=>client.reconnect(),()=>$('leave').click());
 $('count').setAttribute('role','status');
-function confirmed(e){ sound(e); feedback(e); }
+const fx=createFeedback();
+let leaving=false;
+function confirmed(e) {
+  if(!leaving && info?.phase==='running' && !document.hidden) fx.confirm(e);
+}
+function freeze() {
+  fx.pause();
+  silence();
+}
+function reset() {
+  fx.reset();
+  resetHUD();
+  silence();
+}
+window.addEventListener('pagehide',freeze);
+document.addEventListener('visibilitychange',()=>{if(document.hidden) freeze();});
+for(const event of ['click','touchend','keydown']) {
+  window.addEventListener(event,unlock,{capture:true,passive:true});
+}
 let loading = true;
 function updateStart() {
   const waiting = loading && (info?.mode ?? $('route').value)==='full';
@@ -49,7 +68,6 @@ function updateExit(next,screen) {
   if (!canExit && exitPrompt.open) exitPrompt.close();
   if (screen!=='waiting') $('peerLeft').hidden = true;
   if (screen==='waiting' && next.peerLeft) {
-    resetHUD();
     $('stats').hidden = true;
     $('peerLeft').hidden = false;
     clearTimeout(peerNoticeTimer);
@@ -57,7 +75,16 @@ function updateExit(next,screen) {
   }
 }
 function change(next) {
-  if(next.phase==='countdown') resetHUD();
+  if(next.phase!==info?.phase || next.round!==info?.round) {
+    if(next.phase==='paused') freeze();
+    else if(next.phase!=='running') {
+      const done=next.phase==='won'||next.phase==='lost';
+      const terminal=done?fx.frame(client.authority?.() ?? client.frame()).sounds:[];
+      reset();
+      if(!leaving && done) finish(next.phase,terminal);
+    }
+  }
+  $('hud').classList.toggle('weak',!!next.weak);
   if (info?.phase==='countdown' && next.phase==='running') {
     $('go').getAnimations().forEach(a=>a.cancel());
     $('go').animate([{opacity:1,scale:'.7'},{opacity:1,scale:'1.1',offset:.3},{opacity:0,scale:'1.2'}],520);
@@ -146,7 +173,6 @@ function join(code,intent='join') {
   $('stats').hidden=true;
   $('joinError').textContent='';
   client?.close();
-  unlock();
   const options = {code,intent,mode:$('route').value,gap};
   change({...options,phase:'connecting',players:0});
   client = connect({...options,diagnostics,onChange:change,onEvent:confirmed});
@@ -177,13 +203,12 @@ $('code').oninput = () => {
   paintCode();
 };
 for (const id of ['solo','duo']) $(id).onclick=()=>{
-  unlock();
   $('stats').hidden=true;
   client = localGame(id,$('route').value,gap,change,confirmed);
   client.ready();
 };
 $('join').onsubmit = e => {e.preventDefault();join($('code').value)};
-$('ready').onclick = () => {unlock();info.ready?client.cancelReady():client.ready()};
+$('ready').onclick = () => {info.ready?client.cancelReady():client.ready()};
 $('swap').onclick = () => client.swap();
 $('exitRun').onclick = () => {
   $('stats').hidden = true;
@@ -201,6 +226,8 @@ exitPrompt.onkeydown = e => {
 $('leave').onclick = async () => {
   if ($('leave').disabled) return;
   $('leave').disabled=$('exitRun').disabled=true;
+  leaving=true;
+  reset();
   await client.close();
   location.replace(location.pathname);
 };
@@ -215,6 +242,7 @@ $('copy').onclick = async () => {
 };
 $('sound').onclick = () => {
   const on=toggle();
+  $('sound').setAttribute('aria-pressed',String(on));
   $('sound').classList.toggle('muted',!on);
   $('sound').textContent=on?'声音 开':'声音 关';
 };
@@ -236,13 +264,17 @@ $('download').onclick = () => {
 window.squeakReport = report;
 function render(now) {
   const state = client?.frame() || idle;
+  const actual=client?.authority?.() ?? state;
+  const running=info?.phase==='running' && !leaving && !document.hidden;
+  const feedback=$('hud').hidden?null:fx.frame(actual);
+  if(running) mix(actual,feedback);
   if (dirty || !$('hud').hidden) {
     const menu = $('hud').hidden;
     diagnostics?.render();
     const won=info?.phase==='won' && $('game').dataset.mall==='a3e';
     if(dirty) document.body.classList.toggle('mall-win',won);
     view.render(menu && !won ? idle : state, Math.min(.1,(now-last)/1000),
-      menu ? $('panel').getBoundingClientRect() : null,won);
+      menu ? $('panel').getBoundingClientRect() : null,won,feedback);
     client?.submitted();
     dirty = false;
   }
@@ -250,16 +282,14 @@ function render(now) {
   if (!$('hud').hidden) {
     const fraction = Math.min(1,state.s/getFinish(state.mode));
     $('progress').style.width = fraction*100+'%';
-    $('distance').textContent = Math.floor(fraction*100)+'%';
-    $('life').textContent = '♥'.repeat(state.hp)+'♡'.repeat(5-state.hp);
-    rewardHUD(state);
-    $('gap').value = state.gap/state.maxGap;
+    const percent=Math.floor(fraction*100)+'%';
+    if($('distance').textContent!==percent) $('distance').textContent=percent;
+    rewardHUD(actual,feedback);
     if (info.phase==='countdown') $('count').textContent = Math.ceil(state.countdownMs/1000)||'出发！';
     if (info.phase==='paused' && info.plan) {
       const seconds = Math.ceil(state.resumeMs/1000);
       $('count').textContent = seconds>3?'同步暂停 · 准备恢复':seconds>0?'恢复倒计时 '+seconds:'等待同步恢复';
     }
-    if (info.phase==='running') wheels(state);
   }
   if (now>=refresh) {
     refresh = now+250;

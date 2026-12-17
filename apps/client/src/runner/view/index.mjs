@@ -41,8 +41,9 @@ function bubble(){
   return shell;
 }
 
-export function createView(canvas,invalidate=()=>{}){
-  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
+export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false}={}){
+  const renderer=new T.WebGLRenderer({canvas,context,antialias:!lowPower,alpha:false,
+    powerPreference:lowPower?'default':'high-performance'});
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(60,1,.04,62);
   scene.background=new T.Color(0xc1ecf5);
   scene.fog=new T.Fog(0xffeccd,14,54);
@@ -78,8 +79,9 @@ export function createView(canvas,invalidate=()=>{}){
   ball.add(shell,...mice.map(m=>m.body));
   scene.add(ball);
   let disposed=false;
-  import('./assets.mjs').then(m=>m.installAssets(scene,ball,mice,()=>disposed))
-    .then(count=>{canvas.dataset.cast=String(count);})
+  const assets=import('./assets.mjs');
+  const cast=assets.then(m=>m.installAssets(scene,ball,mice,()=>disposed))
+    .then(count=>{canvas.dataset.cast=String(count);invalidate();})
     .catch(e=>console.warn('场景使用基础模型',e));
 
   // Decals on the floor avoid per-frame shadow maps on phone GPUs.
@@ -105,8 +107,9 @@ export function createView(canvas,invalidate=()=>{}){
 
   let mall,districts;
   canvas.dataset.mall='loading';
-  Promise.all([import('./mall.mjs'),import('./assets.mjs')])
-    .then(([module,{loader}])=>module.loadMall(loader,()=>disposed,plane,texture))
+  const read=async path=>(await assets).loadAsset(path,()=>disposed);
+  const library=import('./mall.mjs')
+    .then(module=>module.loadMall(read,()=>disposed,plane,texture))
     .then(next=>{
       if(!next) return;
       if(disposed) return next.dispose();
@@ -114,20 +117,23 @@ export function createView(canvas,invalidate=()=>{}){
       scene.add(mall.root);
       fallback.visible=false;
       canvas.dataset.mall='a3e';
-      Promise.all([import('./districts.mjs'),import('./assets.mjs')])
-        .then(([mod,{loader}])=>mod.loadDistricts(loader,mall.library,plane,texture))
-        .then(next=>{
-          if(disposed) return next.dispose();
-          districts=next;
-          scene.add(next.root);
-          canvas.dataset.level='r3';
-          invalidate();
-        }).catch(error=>console.warn('四区资源未加载',error));
       invalidate();
+      return mall.library;
     }).catch(error=>{
       canvas.dataset.mall='fallback';
       console.warn('商场资源未加载，保留基础场景',error);
     });
+  const level=import('./districts.mjs')
+    .then(mod=>mod.loadDistricts(read,library,plane,texture))
+    .then(next=>{
+      if(!next) return;
+      if(disposed) return next.dispose();
+      districts=next;
+      scene.add(next.root);
+      canvas.dataset.level='r3';
+      invalidate();
+    }).catch(error=>console.warn('四区资源未加载',error));
+  const ready=Promise.all([cast,library,level]);
 
   function layout({mode,s}){
     for (let i=0;i<sections.length;i++) sections[i].position.z=(s-6*i+114)%60-54;
@@ -161,7 +167,7 @@ export function createView(canvas,invalidate=()=>{}){
   }
 
   let width=0,height=0,tilt=0,compact=false;
-  let slow=0,samples=0,reduced=false;
+  let slow=0,samples=0,reduced=lowPower;
   function render(state,dt=1/60,panel=null,won=false){
     if(!state) return;
     const w=canvas.clientWidth,h=canvas.clientHeight;
@@ -276,5 +282,5 @@ export function createView(canvas,invalidate=()=>{}){
     return {ballX:(point.x+1)*width/2,ballY:(1-point.y)*height/2,
       camera:camera.position.toArray(),fov:camera.fov};
   }
-  return {render,dispose,projection};
+  return {render,dispose,projection,ready};
 }

@@ -5,7 +5,27 @@ const catalog = {
   cast:['Hamster.glb','Mouse.glb'],
   scenery:[] // {file, position:[x,y,z], scale} in runner units, decorative only
 };
-export const loader=new GLTFLoader();
+const loader=new GLTFLoader();
+
+// Retry only the failed file. A bad download must not discard the rest of
+// the district, or start a second copy of the scene and its animations.
+export async function loadAsset(path,disposed) {
+  for(let attempt=0; ;attempt++){
+    if(disposed()) throw Error('Scene disposed');
+    try {
+      // A slow but progressing GLB download may outlast the lobby wait.
+      const response=await fetch(path,{cache:attempt?'reload':'default',
+        signal:AbortSignal.timeout?.(90000)});
+      if(!response.ok) throw Error(path+' '+response.status);
+      if(path.endsWith('.json')) return await response.json();
+      const bytes=await response.arrayBuffer();
+      return await loader.parseAsync(bytes,path.slice(0,path.lastIndexOf('/')+1));
+    } catch(error) {
+      if(attempt || disposed()) throw error;
+      await new Promise(resolve=>setTimeout(resolve,350));
+    }
+  }
+}
 function release(root){
   root.traverse(o=>{
     if(o.isMesh){
@@ -23,7 +43,7 @@ export async function installAssets(scene,ball,mice,disposed){
   await Promise.all(catalog.cast.map(async (file,i)=>{
     let gltf;
     try{
-      gltf=await loader.loadAsync('/v3/assets/characters/'+file);
+      gltf=await loadAsset('/v3/assets/characters/'+file,disposed);
       if(disposed()) return release(gltf.scene);
       const next=actor(gltf,i);
       const old=mice[i];

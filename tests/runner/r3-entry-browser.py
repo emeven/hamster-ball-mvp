@@ -49,7 +49,9 @@ with sync_playwright() as pw:
     if not smoke:
         b.route(district, lambda route: pending.append(route))
     b.goto(invite,wait_until='domcontentloaded')
-    b.wait_for_function('squeakReport()?.info.players===2')
+    # The shared rewards module awaits pickups.json at import time. On a
+    # cold invite DOMContentLoaded can precede the game's report function.
+    b.wait_for_function('window.squeakReport?.()?.info.players===2')
     if not smoke:
         b.wait_for_selector('#game[data-mall="a3e"]',state='attached')
         assert b.is_disabled('#ready') and b.is_disabled('#solo')

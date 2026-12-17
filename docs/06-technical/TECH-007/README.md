@@ -1,8 +1,10 @@
 # TECH-007｜Sprint 3 四区跑酷与团队奖励
 
-2026-12-17 · 06 技术架构与研发 · [试玩完整路线](https://squeak-out-s1.onrender.com/v3/?mode=full&view=3d) · [资产 #74](https://github.com/emeven/hamster-ball-mvp/pull/74) · [工程 #77](https://github.com/emeven/hamster-ball-mvp/pull/77) · [CI](https://github.com/emeven/hamster-ball-mvp/actions/runs/50059350699)
+2026-12-17 · 06 技术架构与研发 · [试玩完整路线](https://squeak-out-s1.onrender.com/v3/) · [资产 #74](https://github.com/emeven/hamster-ball-mvp/pull/74) · [工程 #77](https://github.com/emeven/hamster-ball-mvp/pull/77) · [CI](https://github.com/emeven/hamster-ball-mvp/actions/runs/50059350699)
 
 ## 验收入口
+
+统一使用上方无参数的 `/v3/` 地址。沿用现有 Sprint 服务和域名，直接打开默认进入完整路线，画质由设备能力决定。好友邀请继续使用原有 `roomId` 规则。
 
 依据 [GD-005](../../01-game-design/GD-005.md)、[LEVEL-004](../../02-world-level/LEVEL-004.md) 和 [TECH-006](../TECH-006/README.md)。本轮只在完整路线 full 启用。单人、同机与远程共用一套判定。短样段和折返练习保留原用途。
 

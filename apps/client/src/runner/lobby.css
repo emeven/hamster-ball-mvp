@@ -169,3 +169,28 @@ nav button:nth-child(n+3){border-top:1px solid #fff6}
 }
 
 body.mall-win[data-screen=won] #shade{visibility:hidden}
+/* Sprint 3. Keep the centre and the three-lane preview clear. */
+.playing header{justify-content:flex-end}
+#tally{position:fixed;right:3%;top:calc(max(12px,env(safe-area-inset-top)) + 48px);font:800 clamp(12px,1vw,16px)/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#fff6df;filter:drop-shadow(0 2px 3px #41240650)}
+.totals,.effects{display:flex;align-items:center;gap:.7em;justify-content:flex-end;background:#352318e8;border:1px solid #ffe198aa;border-radius:1.3em;padding:.38em .9em;white-space:nowrap}
+#score{color:#ffdf6f;font-size:1.1em}
+#combo,#slot{color:#99ffe3}
+.effects{margin:.28em 0 0 auto;width:fit-content}
+.effects i{display:block;width:5em;height:.46em;background:#ffffff40;border-radius:2em;overflow:hidden}
+#chargeFill{background:#63e8be;transform-origin:left}
+#slot:empty{display:none}
+#bonus{position:absolute;right:0;top:110%;background:#77371fe6;color:#fff2a2;border-radius:1em;padding:.25em .75em}
+.boost .effects{background:#803509;color:#ffefaf}
+.boost #chargeFill{background:#ffcf35}
+.warning .effects{background:#b9241c}
+.boost:before{content:"";position:fixed;inset:0;box-shadow:inset 0 0 5vw #ffc83777}
+#tally.boost{filter:none}
+@media(max-width:600px){
+ #tally{top:calc(max(12px,env(safe-area-inset-top)) + 81px);font-size:11px}
+ .playing .status{padding:6px 10px}
+ .totals,.effects{padding:.32em .65em;gap:.55em}
+}
+@media(max-height:500px){
+ #tally{font-size:10px;top:54px}
+ .totals,.effects{padding:.24em .6em}
+}

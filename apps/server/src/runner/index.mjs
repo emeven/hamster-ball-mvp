@@ -5,7 +5,7 @@ import { RoomLog } from './diagnostics/index.mjs';
 import { guard } from '../../../../packages/shared/src/runner/diagnostics/index.mjs';
 import { randomUUID } from 'node:crypto';
 import { WebSocketServer, WebSocket } from 'ws';
-import { createState, step } from '../../../../packages/shared/src/runner/sim/index.mjs';
+import { createRun, step } from '../../../../packages/shared/src/runner/sim/index.mjs';
 import { getLayout } from '../../../../packages/shared/src/runner/levels/index.mjs';
 
 import { DT, controls, PATH, validCode } from '../../../../packages/shared/src/runner/protocol/index.mjs';
@@ -57,11 +57,12 @@ export class Room {
 
   reset() {
     this.net = new Network(this,send);
-    this.state = createState(this.mode, this.gap);
+    this.state = createRun(this.mode, this.gap);
     this.start = 0;
     this.waitMs = DT * 8;
     this.pending = [];
     this.eventId = this.tick = 0;
+    this.recentRewards=[];
     this.log?.restart();
     this.last = {A:0,B:0};
     this.ack = {A:0,B:0};
@@ -81,7 +82,11 @@ export class Room {
     const now=clock();
     const unstable=phase==='paused' ? this.seats.filter(s=>!s.ws ||
       s.link?.impaired(now,waitMs)).map(s=>s.role).join('') : undefined;
-    return {type:'snap',unstable,...this.net.fields(),round,start,phase,state,tick,eventId,waitMs,ack,last,pending,executedAt,now};
+    // WebSocket ordering covers the active stream. A new connection gets
+    // recent missed cues along with the frozen ledger, never a second credit.
+    const cues=phase==='paused' && state.rewards ?
+      this.recentRewards.filter(c=>state.t-c.event.at<1200) : undefined;
+    return {type:'snap',unstable,cues,...this.net.fields(),round,start,phase,state,tick,eventId,waitMs,ack,last,pending,executedAt,now};
   }
 
   notify() {
@@ -277,7 +282,12 @@ export class Room {
       }
       this.log.after(events);
       for (const event of events) {
-        this.broadcast({type:'event',generation:this.net.generation,round:this.round,eventId:++this.eventId,event});
+        const eventId=++this.eventId;
+        if(event.key) {
+          this.recentRewards.push({eventId,event});
+          if(this.recentRewards.length>32) this.recentRewards.shift();
+        }
+        this.broadcast({type:'event',generation:this.net.generation,round:this.round,eventId,event});
       }
       if (this.state.status !== 'running') {
         this.phase = this.state.status;

@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { attachRunner, waitSteps } from '../../apps/server/src/runner/index.mjs';
 import { connect } from '../../apps/client/src/runner/net/index.mjs';
 import { baselineId, tuning } from '../../packages/shared/src/runner/weak-network.mjs';
-import { getLayout, getScript } from '../../packages/shared/src/runner/levels/index.mjs';
+import { getLayout, getScript, distanceAt } from '../../packages/shared/src/runner/levels/index.mjs';
 
 async function until(predicate, label, limit = 6000) {
   const start = performance.now();
@@ -196,7 +196,10 @@ test('T02/T08/T10 '+mode+' with delayed joiner, victory and same-route retry', a
       for (const p of players) {
         const state = p.client.frame();
         p.client.submitted();
-        while (script[i]?.role===p.info.role && state.t >= script[i].at) {
+        // A's road can trail the input clock on delayed links. Project back
+        // to input time before measuring the script's original spatial lead.
+        const progress=state.s+state.speed*(state.t-(state.roadT??state.t))/1000;
+        while (script[i]?.role===p.info.role && (route ? progress >= distanceAt(script[i].at) : state.t >= script[i].at)) {
           assert.ok(p.client.send(script[i++].action));
         }
       }
@@ -215,6 +218,14 @@ test('T02/T08/T10 '+mode+' with delayed joiner, victory and same-route retry', a
     assert.equal(i,script.length);
     assert.deepEqual(host.client.report().state,joiner.client.report().state);
     assert.deepEqual(host.events,joiner.events);
+    if(route) {
+      const r=finished[0].state.rewards;
+      assert.equal(r.seeds, /[AC]/.test(route)?180:150);
+      assert.equal(r.combo,r.seeds);
+      assert.equal(r.bursts,2);
+      const keys=host.events.filter(e=>e.key).map(e=>e.key);
+      assert.equal(new Set(keys).size,keys.length);
+    }
     const original = host.client.report().layout;
     const round = host.info.round;
     host.client.ready();
@@ -225,6 +236,7 @@ test('T02/T08/T10 '+mode+' with delayed joiner, victory and same-route retry', a
     await until(()=>all(i=>i.phase==='running'),'retry starts');
     for (const p of players) {
       assert.deepEqual(p.client.report().layout,original);
+      if(route) assert.equal(p.client.frame().rewards.score,0);
       assert.equal(p.client.frame().hp,5);
       assert.equal(p.client.frame().gap,2.70);
     }
@@ -519,4 +531,39 @@ test('peer relay: single use, read-only, isolated from seats and tied to its pri
   a.ws.close();
   await linked.closed;
   await until(()=>b.info().players===1,'primary detach');
+});
+
+// Optional real-time GD-005 R12. Play into the first burst, deliberately
+// shatter a wall, then reconnect to the two-party freeze and resume plan.
+test('TECH-007 R12 burst break, disconnect, frozen rewards and resume',{skip:!process.env.RUNNER_RECOVERY},async t=>{
+  const {url}=await fixture(t);
+  const code='714329',mode='full';
+  const open=token=>openPeer(url,{code,mode,token});
+  const a=await open(), b=await open();
+  await until(()=>a.info().players===2,'paired');
+  for(const p of [a,b]) p.send({type:'ready',requestId:1,revision:p.info().revision,round:0,layout:getLayout(mode)});
+  await until(()=>a.info().phase==='running','run');
+  const {start,round,generation}=a.info();
+  const edges=getScript('A').filter(e=>e.at<35500);
+  const latest=p=>p.messages.findLast(m=>m.type==='snap');
+  await until(()=>{
+    while(edges.length && edges[0].at<=performance.now()-start){
+      const next=edges.shift();
+      (next.role==='A'?a:b).send({...next,type:'input',round,generation});
+    }
+    return Object.keys(latest(a).state.rewards.broken).length>0;
+  },'confirmed shatter',42000);
+  b.ws.close();
+  await until(()=>a.info().phase==='paused','freeze');
+  const frozen=latest(a);
+  assert.ok(frozen.state.t-frozen.state.rewards.burstAt<5000);
+  const resumed=await open(b.info().token);
+  await recover(t,[a,resumed],round,generation);
+  const checkpoint=resumed.messages.find(m=>m.type==='snap' && m.phase==='paused');
+  assert.deepEqual(checkpoint.state,frozen.state);
+  assert.ok(checkpoint.cues.some(c=>c.event.type==='break'));
+  const commit=resumed.messages.find(m=>m.type==='snap' && m.phase==='running');
+  assert.deepEqual(commit.state.rewards,frozen.state.rewards);
+  t.diagnostic(JSON.stringify({burstAge:commit.state.t-commit.state.rewards.burstAt,
+    score:commit.state.rewards.score,broken:commit.state.rewards.broken}));
 });

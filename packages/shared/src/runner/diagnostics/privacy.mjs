@@ -13,6 +13,7 @@ const fields = new Set(`mark incidentId t round role sessionId tick received rec
   renderMs dt action raw seq recognized roleOK sent status count effect when origin submittedAt id rule
   sealedOnArrival effectiveAt sealedThrough sealedTick dx dy event eventId correction cause before
   after distance duration suppressed lateMs frames fps p95 p99 fast over50 over100 touchStartMs
+  object key points score energy combo path result previous expires until protectedUntil multiplier clearance
   generation startTime group error observerError`.split(/\s+/))
 const words = new Set(`A B host joiner clientA clientB LEVEL-002-drill LEVEL-002-full LEVEL-002-sample drill
   full sample fixed-1 GD-003-1.1 v3 V0.3-diag.1 Canvas landscape portrait complete all countdown PHASE
@@ -25,6 +26,7 @@ const words = new Set(`A B host joiner clientA clientB LEVEL-002-drill LEVEL-002
   protected low wall bar caught broken finish timeout pagehide checkpoint resource javascript unhandledrejection
   websocket server webglcontextlost ERROR REPLAY IGNORED LOSS STOP VISIBILITY LONG_TASK NO_FRAME
   cancel below-threshold repeat old-snapshot ack-cap action-cap unobserved future filtered-old replay
+  seed fork risk safe miss near team break warning burst item shield magnet double bomb
   generation pause-void baselineAck planAck budget recalibrate clockConflict syncing offline authoritative`.split(/\s+/).concat(clues,['WebGL 2','']))
 const code = /^(?:[WLB-]{3}|\d{2}-\d+(?::[012])?|(?:forward:|reject:)?[AB]\d{1,16}(?::(?:clock|late|role|seq|action|round|phase|generation|pause-void|order))?)$/
 export function safePeer(value,key='',depth=0) {
@@ -33,6 +35,9 @@ export function safePeer(value,key='',depth=0) {
   if (typeof value==='string') {
     if (['roomId','incidentId','sessionId'].includes(key)) return idPattern.test(value)
     if (['layoutDigest','digest'].includes(key)) return /^[0-9a-f]{8}$/.test(value)
+    if (key==='key') return /^(?:(?:seed|miss)\/s\d{1,3}|item\/p\d{1,2}|(?:team|fork|burst|warning)\/\d{1,2}|(?:shield|near|break)\/(?:p\d{1,2}|\d{2}-[12]:[012]))$/.test(value)
+    if (key==='object' || key==='obstacle') return /^[sp]\d{1,3}$/.test(value) || code.test(value)
+    if (key==='reason' && value==='outside pickup volume') return true
     if (key==='commit') return /^[0-9a-f]{40}$/.test(value)
     return words.has(value) || code.test(value)
   }

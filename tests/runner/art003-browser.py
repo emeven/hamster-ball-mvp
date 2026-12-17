@@ -26,11 +26,11 @@ with sync_playwright() as pw:
         p.goto(url)
         p.evaluate("""async()=>{
           const {createView}=await import('./view/index.mjs');
-          const {createState}=await import('./shared/sim/index.mjs');
+          const {createRun}=await import('./shared/sim/index.mjs');
           const canvas=document.querySelector('canvas');
           const view=createView(canvas);
           window.draw=(patch={},dt)=>{
-            const state=Object.assign(createState('drill'),patch);
+            const state=Object.assign(createRun('full'),patch);
             view.render(state,dt,null,patch.won===true);
             return {...view.projection(),pixels:[canvas.width,canvas.height]};
           };
@@ -38,6 +38,7 @@ with sync_playwright() as pw:
         }""")
         p.wait_for_selector('[data-cast="2"]',state='attached')
         p.wait_for_selector('[data-mall="a3e"]',state='attached')
+        p.wait_for_selector('[data-level="r3"]',state='attached')
         result=p.evaluate("""async()=>{
           const frames=[];
           const gl=document.querySelector('canvas').getContext('webgl2');
@@ -58,6 +59,8 @@ with sync_playwright() as pw:
         print(label,result,flush=True)
         (out/(label+'.json')).write_text(json.dumps(result))
         for clip,state in [
+            ('Fork03',dict(t=8300,s=67.87,x=1.25)),('Market',dict(t=18200,s=154)),
+            ('Checkout',dict(t=59500,s=581)),('Exit',dict(t=87600,s=933)),
             ('Idle',dict(countdownMs=2000)),('Run',dict(t=1200)),('Jump',dict(t=1575,jumpAt=1200,landAt=1950,pose='jump',y=1)),
             ('FastFall',dict(t=1650,dropAt=1575,landAt=1725,pose='drop',y=.43)),
             ('Crouch',dict(t=2025,crouchAt=1725,pose='crouch',height=.34)),

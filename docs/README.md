@@ -1,5 +1,7 @@
 # 鼠鼠大逃亡 · 双鼠同球
 
+[Sprint 4 决策 DEC-032–040](00-project/decisions.md) · 仅无尽跑酷，规则导演有限干预，设计阶段。
+
 ## V0.3 三跑道联机跑酷 · Sprint 3 四区与奖励试玩，待独立回归与实机验收
 
 - [S1-A/B 联机试玩、双端数据与已知问题](07-testing/sprint-1/README.md) · pnpm runner · 独立端口 2568

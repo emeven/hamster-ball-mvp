@@ -1,0 +1,182 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {items,rows,seeds,itemAt,catchUp,rules as R,LAP,local} from '../../packages/shared/src/runner/race/course.mjs';
+import {startRace,tick,warned,drive,pace} from '../../packages/shared/src/runner/race/sim.mjs';
+import {distanceAt,speedAt} from '../../packages/shared/src/runner/levels/index.mjs';
+import {snapshot,expand} from '../../packages/shared/src/runner/race/wire.mjs';
+import {RaceRoom} from '../../apps/server/src/race/index.mjs';
+import {pilot} from './pilot.mjs';
+
+function run(w,ms) {
+  for(let n=0;n<ms;n+=R.tick)tick(w);
+  return w;
+}
+function put(p,s){
+  p.s=s;
+  p.seed=seeds.filter(o=>o.s<s-.375).length;
+  p.pad=items.filter(o=>o.s<s-.375).length;
+  p.row=rows.filter(o=>o.end<s-.375).length;
+}
+function pad(diff=0,at=6000) {
+  const w=startRace();
+  w.t=at;
+  for(const p of w.players){
+    p.t=w.t;p.target=p.x=p.lastLane=0;
+    put(p,52-.375-(p.i?diff:0));
+  }
+  return w;
+}
+test('01/06/10: both seats have all four edges, start mirrored and can overlap',()=>{
+  const w=run(startRace(),3100);
+  assert.equal(w.players[0].loot.seeds,w.players[1].loot.seeds);
+  assert(w.players[0].loot.seeds>0);
+  assert.equal(w.players[0].s,w.players[1].s);
+  for(const p of w.players) {
+    drive(p,150,[{action:p.i?'left':'right',role:'A',at:p.t,seq:1},
+      {action:'up',role:'B',at:p.t,seq:2}]);
+    assert.equal(p.x,0);
+    assert(p.y>0);
+    drive(p,200,[{action:'down',role:'B',at:p.t,seq:3}]);
+    assert.equal(p.pose,'crouch');
+  }
+  assert.equal(itemAt({index:3,type:'attack'},0,0,4,null,4999),'magnet');
+  assert.equal(itemAt({index:3,type:'attack'},0,0,-4,null,5000),'banana');
+  assert.equal(itemAt({index:3,type:'attack'},0,0,0,null,6000),'magnet');
+});
+test('07/12: simulation clock, exact tie boundary, single use and private catch-up',()=>{
+  const w=run(pad(),150);
+  assert.equal(w.claims['0/r0'].mask,3);
+  assert.deepEqual(w.events.filter(e=>e.type==='item').map(e=>e.i),[0,1]);
+  const first=run(pad(1),220);
+  assert.equal(first.claims['0/r0'].mask,1);
+  const o=items[0],claim={at:6000,mask:1};
+  assert(itemAt(o,0,1,0,claim,6050));
+  assert.equal(itemAt(o,0,1,0,claim,6051),null);
+  assert.equal(itemAt(o,0,1,21,claim,7400),'chili');
+  claim.mask=3;
+  for(const i of [0,1]) assert.equal(itemAt(o,0,i,22,claim,8000),null);
+  assert(!items.some(o=>o.type==='double'));
+  assert(!items.some(o=>rows.some(r=>r.start-.75<=o.s && o.s<=r.end+.75 && r.lanes[o.lane]==='wall')));
+});
+test('05/14: each attack is announced, lane dodge, late warning exemption, shield, ram only once',()=>{
+  function attack(type,modify=()=>{}) {
+    const w=pad();
+    const a={id:3,from:0,type,lane:1,at:w.t+1450,until:w.t+5000,s:null,seen:null};
+    w.attacks.push(a);
+    for(const p of w.players){p.pad=items.length;p.row=rows.length;p.seed=seeds.length;}
+    const [p,q]=w.players;
+    if(type==='banana') p.s+=2;
+    warned(w,1,3);
+    modify(w,a,q);
+    run(w,1900);
+    return w;
+  }
+  for(const type of ['ram','lightning','banana']){
+    const hit=attack(type);
+    assert.equal(hit.players[1].hp,5);
+    assert.equal(hit.events.filter(e=>e.type==='slow').length,1);
+    assert.equal(hit.attacks.length,0);
+    assert.equal(attack(type,(w,a,q)=>q.x=1.25).players[1].slowUntil,0);
+    assert.equal(attack(type,(w,a)=>a.seen=a.at-649).players[1].slowUntil,0);
+    assert.equal(attack(type,(w,a,q)=>q.loot.item='shield').players[1].loot.item,null);
+    assert.equal(attack(type,(w,a,q)=>q.loot.burstAt=w.t).players[1].slowUntil,0);
+  }
+  assert.equal(attack('ram',w=>w.players[0].loot.energy=100).players[1].slowUntil,0);
+});
+test('11/16: separate pre-break contacts, shared destruction, later follower passes',()=>{
+  for(const delay of [0,2]){
+    const w=startRace(), [a,b]=w.players;
+    for(const p of w.players){
+      p.x=p.lastLane=p.target=0;put(p,rows[0].start-.375-p.i*delay);
+    }
+    a.loot.energy=100;
+    run(w,400);
+    assert.equal(a.hp,5);
+    assert.equal(b.hp,delay?5:4);
+    assert.equal(Object.keys(w.broken).length,1);
+    assert.equal(a.loot.bursts,1);
+    assert(Math.abs(pace(a,0)/speedAt(a.t)-1.1)<1e-9);
+    assert.equal(a.loot.energy,0);
+    assert.equal(b.loot.bursts,0);
+  }
+});
+test('02/09: simultaneous loss draws, first loss seals, score and lead never decide',()=>{
+  const both=run(startRace(),15000);
+  assert.equal(both.result.winner,null);
+  assert.equal(both.players[1].reason,'caught');
+  const w=startRace();
+  w.players[0].loot.score=99999;
+  w.players[0].hp=1;w.players[0].x=0;
+  put(w.players[0],rows[0].start);
+  tick(w);
+  assert.equal(w.players[0].reason,'broken');
+  assert.equal(w.result.winner,1);
+  const frozen=structuredClone(w);
+  run(w,1000);
+  assert.deepEqual(w,frozen);
+});
+test('03/04/13/15: one prescribed cart, ramp down and overtake without snapping distance',()=>{
+  assert.deepEqual([0,9,10,12,20,22].map(catchUp),[0,0,0,.03,.03,.05]);
+  const w=startRace(),[a,b]=w.players;
+  a.s=.55;b.chiliUntil=3200;
+  run(w,1500);
+  assert(a.s<b.s);
+  for(const p of w.players) assert.equal(p.gap,p.s-w.cart);
+  assert.equal(w.cart,distanceAt(w.t)-R.cartGap);
+});
+test('17: loop with both fork lines and no power-ups, repeated clean laps and bounded retention',t=>{
+  for(const noPads of [true,false]){
+    const w=startRace(),drivers=[pilot(true),pilot(false)];
+    let gap=0;
+    for(let n=0;n<120000;n++) {
+      if(noPads) for(const p of w.players){p.pad=items.length;p.loot.energy=0;}
+      tick(w,w.players.map((p,i)=>drivers[i](p)));
+      for(const a of w.attacks) warned(w,1-a.from,a.id);
+      gap=Math.max(gap,...w.players.map(p=>p.gap));
+      assert(!w.result);
+    }
+    assert(w.players.every(p=>p.s>7*LAP && p.hp===5));
+    assert(gap<28);
+    assert(w.events.length<50 && Object.keys(w.claims).length<5 && Object.keys(w.domino).length<3);
+    assert(w.players[0].loot.seeds!==w.players[1].loot.seeds);
+    if(noPads) assert(w.players.every(p=>p.loot.bursts===0));
+    t.diagnostic(JSON.stringify({noPads,gap,s:w.players.map(p=>p.s),bursts:w.players.map(p=>p.loot.bursts)}));
+  }
+});
+const socket=()=>({readyState:1,bufferedAmount:0,send(text){this.last=JSON.parse(text);}});
+test('room isolation, reverse packet order, disconnect freeze and clean retry',()=>{
+  const room=new RaceRoom('123456');
+  const a=room.join(socket(),null,0), b=room.join(socket(),null,0);
+  assert.equal(room.join(socket(),null,0),false);
+  const cmd=(s,m,now)=>room.command(s,{epoch:room.epoch,round:room.round,...m},now);
+  for(const s of [a,b])cmd(s,{type:'ready',value:true},0);
+  room.advance(3000);
+  const w=room.world;
+  // B packet arrives first but B enters the pickup radius 100ms later.
+  for(const p of w.players)put(p,51.33);
+  cmd(b,{type:'input',action:'left',at:110,seq:1},3110);
+  cmd(a,{type:'input',action:'right',at:10,seq:1},3130);
+  cmd(b,{type:'input',action:'left',at:120,seq:1},3130);
+  room.advance(3450);
+  assert.equal(w.claims['0/r0'].mask,1);
+  assert.equal(w.players[1].target,0);
+  const frozen=w.t;
+  room.remove(b,3500,false);room.advance(3800);
+  assert.equal(w.t,frozen);
+  assert.equal(room.phase,'paused');
+  room.join(socket(),b.token,4000);
+  assert.equal(room.phase,'countdown');
+  room.advance(7300);
+  assert.equal(w.claims['0/r0'].mask,1);
+  assert.equal(a.ws.last.events.length,0);
+  w.players[0].hp=0;
+  room.advance(7450);
+  assert.equal(room.phase,'result');
+  assert.deepEqual(a.ws.last.world.result,b.ws.last.world.result);
+  for(const s of [a,b])cmd(s,{type:'ready',value:true},7600);
+  assert.equal(room.round,2);
+  const fresh=expand(snapshot(room.world));
+  assert.equal(fresh.t,0);
+  assert.deepEqual(fresh.claims,{});
+  assert(fresh.players.every(p=>p.hp===5&&p.loot.energy===0&&local(p.s)===0));
+});

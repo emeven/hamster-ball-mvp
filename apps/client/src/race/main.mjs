@@ -1,0 +1,274 @@
+import {bind} from '/v3/input/index.mjs';
+import * as audio from '/v3/audio.mjs';
+import {createFeedback} from '/v3/feedback.mjs';
+import {rewardHUD,resetHUD} from '/v3/reward-hud.mjs';
+import {startRace} from '/v3/shared/race/sim.mjs';
+import {PATH,protocol,expand} from '/v3/shared/race/wire.mjs';
+import {names,project,lane} from './present.mjs';
+
+const $=id=>document.getElementById(id);
+const now=()=>performance.now();
+const game=$('game'), params=new URLSearchParams(location.search);
+const feedback=createFeedback(),intro=startRace();
+let ready=false,previous,view,socket,code='',token='',me=0,state,seq=0,pending=[],clock,rtt=0,last,
+  retry,tries=0,closed=true,toastTimer,lastFrame=0,dirty=true,shownAt=0,order=0,near=false,
+  cue=[],recent,connected=false;
+function status(message) {
+  clearTimeout(toastTimer);
+  $('notice').textContent=message;
+  $('notice').hidden=!message;
+  if(message) toastTimer=setTimeout(()=>status(''),2500);
+}
+function screen(phase) {
+  const playing=['countdown','running'].includes(phase);
+  document.body.dataset.screen=phase;
+  document.body.classList.toggle('playing',playing);
+  $('home').hidden=phase!=='home';
+  $('panel').hidden=playing||phase==='home';
+  $('hud').hidden=!playing;
+  $('leave').hidden=['home','join','result','pause'].includes(phase);
+  for(const id of ['join','room','result','pause']) $(id).hidden=id!==phase;
+  if(phase!=='running') audio.silence();
+  dirty=true;
+}
+function pause(text) {
+  screen('pause');
+  $('pauseTitle').textContent=connected?'比赛暂停':'正在连接';
+  $('pauseText').textContent=text;
+}
+function reset() {
+  previous=null;
+  seq=shownAt=order=0;
+  pending=[];cue=[];recent=null;near=false;
+  feedback.reset(); resetHUD();
+  $('danger').hidden=true;
+  $('count').hidden=true;
+  delete $('danger').dataset.id;
+}
+function send(m) {
+  if(socket?.readyState!==1) return false;
+  socket.send(JSON.stringify({round:state?.round,epoch:state?.epoch,...m}));
+  return true;
+}
+function exit() {
+  closed=true;
+  clearTimeout(retry);
+  send({type:'leave'});
+  socket?.close();socket=null;
+  if(code) sessionStorage.removeItem('race/'+code);
+  token=code='';state=null;me=0;connected=false;reset();
+  history.replaceState(null,'','/race/');
+  $('latency').textContent='';
+  $('link').hidden=true;
+  screen('home');
+}
+function room() {
+  const pair=state.present.every(Boolean);
+  $('invitation').hidden=pair;
+  $('number').textContent=code;
+  $('roomTitle').textContent=pair?'两位选手已就位':'等待对手加入';
+  $('seats').textContent='你是'+(me?'白鼠 · 右道':'金丝熊 · 左道')+(pair?'　对手'+(state.ready[1-me]?'已准备':'准备中'):'');
+  $('ready').hidden=!pair;
+  $('ready').disabled=!ready;
+  $('ready').textContent=!ready?'正在加载赛道…':state.ready[me]?'取消准备':'准备出发';
+}
+function verdict() {
+  const {players,result}=state.world;
+  const draw=result.winner==null,win=result.winner===me;
+  $('verdict').textContent=draw?'平局！':win?'你赢了！':'惜败！';
+  const why=p=>p.reason==='caught'?'被购物车追上':'耐久耗尽';
+  $('reason').textContent=draw?'双方同时淘汰':(win?'对手':'你')+why(players[1-result.winner]);
+  $('summary').replaceChildren(...[me,1-me].map(i=>{
+    const row=document.createElement('div'),p=players[i];
+    row.textContent=(i===me?'你':'对手')+' · '+Math.floor(p.s)+' 米 · '+p.loot.seeds+' 颗 · '+p.loot.score+' 分';
+    return row;
+  }));
+  $('retry').disabled=!state.present.every(Boolean);
+  $('retry').textContent=$('retry').disabled?'等待对手重连':state.ready[me]?'取消再战':state.ready[1-me]?'对手已准备 · 再来一局':'再来一局';
+}
+function receive(m) {
+  last=now();
+  if(m.type==='pong'){
+    rtt=last-m.echo;
+    if(rtt<=800) clock=m.now-last+rtt/2;
+    $('latency').textContent=Math.round(rtt)+' ms';
+    return;
+  }
+  if(m.type==='full'){
+    exit();status('房间已满，请换个房间号');return;
+  }
+  if(m.type==='seat'){
+    tries=0;connected=true;me=m.i;token=m.token;code=m.code;
+    sessionStorage.setItem('race/'+code,token);
+    history.replaceState(null,'','/race/?roomId='+code);
+    send({type:'ping',time:now(),rtt});
+    if(document.hidden) send({type:'focus',away:true});
+    return;
+  }
+  if(m.type!=='state')return;
+  clock??=m.now-last;
+  const prev=state;
+  if(!prev || m.epoch!==prev.epoch) reset();
+  state={...m,world:m.world?expand(m.world):null,arrival:last};
+  const change=prev?.phase!==m.phase||prev.epoch!==m.epoch;
+  if(change) {
+    screen(({lobby:'room',paused:'pause'})[m.phase]??m.phase);
+    if(m.phase==='result') audio.finish(m.world.result.winner===me?'won':'lost',[]);
+    if(m.phase==='lobby' && prev?.world) status('对手已退出，房间已保留');
+  }
+  if(m.phase==='lobby') return room();
+  if(m.phase==='result') return verdict();
+  if(m.phase==='paused') return pause('对局和道具计时已冻结，等待双方恢复');
+  if(m.phase!=='running') return;
+  pending=pending.filter(e=>e.seq>state.world.players[me].ack);
+  for(const e of m.events) {
+    feedback.confirm(e);
+    if(e.type==='item') recent={until:e.at+1250,text:(e.box?'开箱 · ':e.repeat?'追赶 · ':'')+names[e.result]};
+    if(e.type==='slow') {recent={until:e.at+1200,text:names[e.source]+' · 减速'};cue.push('hit');}
+  }
+}
+function connect() {
+  if(closed) return;
+  clearTimeout(retry);
+  const old=socket;
+  const ws=socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+PATH);
+  old?.close();
+  last=now();connected=false;clock=null;state=null;
+  pause('正在同步竞速房间…');
+  ws.onopen=()=>{if(socket===ws) send({type:'join',code,token,version:protocol});};
+  ws.onmessage=e=>{if(socket===ws)receive(JSON.parse(e.data));};
+  ws.onclose=e=>{
+    if(socket!==ws || closed)return;
+    if(e.reason==='replaced') {exit();status('已在另一个页面加入');return;}
+    connected=false;state=null;pause('连接中断，正在自动重连…');
+    retry=setTimeout(connect,Math.min(3000,350*++tries));
+  };
+}
+function join(id) {
+  closed=false;code=id;token=id?sessionStorage.getItem('race/'+id)||'':'';
+  connect();
+}
+setInterval(()=>{
+  if(closed || !socket) return;
+  if(now()-last>6500 && socket.readyState<2) connect();
+  else send({type:'ping',time:now(),rtt});
+},1000);
+function gameTime(){
+  const t=state.world.t;
+  // Bounded extrapolation, never run through a pause or a connection loss.
+  return Math.max(t,Math.min(t+580,Math.max(shownAt,now()+clock-state.zero)));
+}
+bind(game,action=>{
+  if(state?.phase!=='running'||document.hidden)return false;
+  const e={action,role:['left','right'].includes(action)?'A':'B',seq:++seq,at:gameTime()};
+  if(!send({type:'input',...e}))return false;
+  pending.push(e);return true;
+});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) audio.silence();
+  send({type:'focus',away:document.hidden});
+  if(!document.hidden && socket && now()-last>5000) connect();
+});
+for(const event of ['pointerdown','keydown']) window.addEventListener(event,audio.unlock,{capture:true});
+$('sound').onclick=()=>{
+  const on=audio.toggle();
+  $('sound').setAttribute('aria-pressed',on);
+  $('sound').setAttribute('aria-label',on?'关闭声音':'开启声音');
+};
+$('create').onclick=()=>join('');
+$('openJoin').onclick=()=>{screen('join');$('code').focus();};
+$('back').onclick=()=>screen('home');
+$('join').onsubmit=e=>{e.preventDefault();join($('code').value);};
+$('ready').onclick=$('retry').onclick=()=>send({type:'ready',value:!state.ready[me]});
+$('help').onclick=()=>$('guide').showModal();
+$('understood').onclick=()=>$('guide').close();
+$('copy').onclick=async()=>{
+  const url=location.origin+'/race/?roomId='+code;
+  try{await navigator.clipboard.writeText(url);status('邀请链接已复制');}
+  catch{$('link').hidden=false;$('link').value=url;$('link').select();}
+};
+$('leave').onclick=()=>state?.world?$('confirm').showModal():exit();
+$('stay').onclick=()=>$('confirm').close();
+$('exit').onclick=()=>{$('confirm').close();exit();};
+$('return').onclick=$('quit').onclick=exit;
+$('recover').onclick=connect;
+
+function write(id,value) {if($(id).textContent!==value) $(id).textContent=value;}
+function hud(p,w,fx) {
+  const d=p.delta, meters=Math.abs(d), ahead=d<-.25,behind=d>.25;
+  const sign=meters>.6?Math.sign(d):0;
+  if(sign && order && sign!==order) recent={until:w.t+950,text:sign<0?'成功反超！':'对手反超'};
+  if(sign) order=sign;
+  write('order',(ahead?'领先 ':behind?'落后 ':'并排 ')+meters.toFixed(1)+' m');
+  write('relative','对手 · '+lane(p.other.x)+' · '+p.other.hp+' ♥');
+  const statuses=[];
+  if(p.catchRate>.001 && !fx.burst) statuses.push('追赶 +'+Math.round(p.catchRate*100)+'%');
+  if(w.t<p.chiliUntil) statuses.push('辣椒');
+  if(w.t<p.slowUntil) statuses.push('减速');
+  write('pace',Math.floor(p.total)+' m　'+p.speed.toFixed(1)+' m/s　车距 '+Math.max(0,p.gap).toFixed(1)+' m'+(statuses.length?'　'+statuses.join(' '):''));
+  const approaching=!p.onScreen && d<0 && d>-5 && p.other.speed>p.speed+.04;
+  if(approaching&&!near) cue.push('approach');
+  near=approaching;
+  // Only acknowledge a warning actually selected for this frame. An
+  // overlapping warning that cannot be shown in time is exempt.
+  const a=p.hazards.find(h=>h.at>w.t)??p.hazards[0],own=w.attacks.find(h=>h.from===me&&h.type==='ram');
+  $('danger').hidden=!(a||own);
+  if(a) {
+    const laneName=['左道','中道','右道'][a.lane];
+    $('danger').dataset.kind=a.type;
+    const text=a.type==='ram'?'冲撞 · 避开对手':laneName+(a.type==='banana'?'香蕉皮 · 换道或跳':'闪电 · 换道或蹲');
+    write('danger',text+(a.at>w.t?' '+((a.at-w.t)/1000).toFixed(1)+'s':''));
+    if(a.seen==null && $('danger').dataset.id!==String(a.id)) {
+      $('danger').dataset.id=a.id;cue.push('danger');
+      if(a.seen==null) send({type:'seen',id:a.id});
+    }
+  } else if(own) write('danger',w.t<own.at?'冲撞蓄力中':'冲撞生效 · 靠近对手');
+  if(recent?.until>w.t) fx.effect={label:recent.text};
+  else if(fx.effect && !fx.effect.label) fx.effect=null;
+  fx.sounds.push(...cue);cue=[];
+  rewardHUD(p,fx);
+  audio.mix({t:w.t,rewards:p.rewards},fx);
+}
+function frame(ts) {
+  requestAnimationFrame(frame);
+  if(!view||document.hidden)return;
+  const phase=state?.phase,live=phase==='running',count=phase==='countdown';
+  if(!dirty && !live && !count) return;
+  const dt=Math.min(.1,(ts-lastFrame)/1000);
+  lastFrame=ts;dirty=false;
+  if(!live && !count){
+    const p=project(intro,0,0,[],true);
+    view.render(p,dt);
+    return;
+  }
+  const w=state.world;
+  const countdown=Math.max(0,state.begin-(now()+clock));
+  $('count').hidden=!count;
+  if(count) write('count',String(Math.max(1,Math.ceil(countdown/1000))));
+  shownAt=live?gameTime():w.t;
+  const p=project(w,me,shownAt,pending,false,count?countdown:null,live?previous:null);
+  previous=p;
+  const fx=feedback.frame({...p,t:w.t},!live);
+  view.render(p,dt,null,false,fx);
+  if(live)hud(p,w,fx);else rewardHUD(p,fx);
+  game.dataset.player=String(me);
+  game.dataset.lap=String(Math.floor(p.total/p.race.lap)||0);
+}
+window.addEventListener('resize',()=>dirty=true);
+const forced=params.get('view');
+const gl=forced!=='light'&&game.getContext('webgl2',{antialias:!matchMedia('(pointer:coarse)').matches});
+if(gl) {
+  const [{createView},{race}]=await Promise.all([import('/v3/view/index.mjs'),import('./scene.mjs')]);
+  view=createView(game,()=>dirty=true,{context:gl,race});
+}else{
+  view=(await import('/v3/view/light.mjs')).lightView(game);
+}
+screen('home');requestAnimationFrame(frame);
+function loaded() {
+  ready=true;
+  if(state?.phase==='lobby') room();
+}
+if(!gl) loaded();
+else view.ready.then(loaded);
+
+if(/^\d{6}$/.test(params.get('roomId'))) join(params.get('roomId'));

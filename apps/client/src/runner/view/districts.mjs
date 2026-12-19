@@ -10,17 +10,17 @@ const ease=x=>x*x*(3-2*x);
 const slopeMeshes=new Set(['Track_6','LiftRails','Viaduct','UpperGallery','Apron',
   'DeckFoot','Skylight','Gardens','TrainBay','LowRails']);
 
-export async function loadDistricts(read,library,plane,texture) {
+export async function loadDistricts(read,library,plane,texture,race) {
   // Download both model sets together. Only assembly requires the base meshes.
   const [mall,data,burst,{scene}]=await Promise.all([library,read(url+'districts.json'),
     read(url+'burst.json'),read(url+'districts.glb')]);
   if(!mall) return;
-  return createDistricts(mall,scene,data,burst,plane,texture);
+  return createDistricts(mall,scene,data,burst,plane,texture,itemBadge,race);
 }
 
-export function createDistricts(mall,scene,data,burst,plane,texture,badge=itemBadge) {
+export function createDistricts(mall,scene,data,burst,plane,texture,badge=itemBadge,race) {
   if(data.digest!==getLayout().digest || data.digest!==pickups.digest) throw Error('R3 route mismatch');
-  const rows=getRows(), root=new T.Group(), lanes=pickups.laneCenters;
+  const rows=race?.rows??getRows(), root=new T.Group(), lanes=pickups.laneCenters;
   const art=new Map([...mall.children,...scene.children].map(o=>[o.name,o]));
   const wood=art.get('Track_6').material;
   const ghost=wood.clone();
@@ -39,7 +39,16 @@ export function createDistricts(mall,scene,data,burst,plane,texture,badge=itemBa
     batches.set(name,obj);
   }
   const motions=new Map(data.motions.map(([index,channel,from,to,ms])=>[index,{channel,from,to,ms}]));
-  const props=data.props.map(([name,x,s,yaw,y,size],i)=>({name,x,s,yaw,y,size,m:motions.get(i)}));
+  let props=data.props.map(([name,x,s,yaw,y,size],i)=>({name,x,s,yaw,y,size,m:motions.get(i)}));
+  if(race){
+    // Extend the draw window across the flat seam without duplicating a lap.
+    const end=race.lap;
+    data={...data,tiles:data.tiles.slice(0,end/6+1).concat(
+      data.tiles.slice(1,17).map(([at,...rest])=>[end+at,...rest]))};
+    const ahead=props.filter(o=>o.s>=0 && o.s<64).map(o=>({...o,s:o.s+end}));
+    const behind=props.filter(o=>o.s>=end-12 && o.s<end).map(o=>({...o,s:o.s-end}));
+    props=props.filter(o=>o.s>=0 && o.s<end).concat(ahead,behind);
+  }
   props.sort((a,b)=>a.s-b.s);
   const animated=props.filter(o=>o.m);
   let n=0;
@@ -60,7 +69,7 @@ export function createDistricts(mall,scene,data,burst,plane,texture,badge=itemBa
   batch('Spark'); batch('Seed');
   batch('mark',live,mark,plane);
   batch('target',live,hint,plane);
-  for(const o of pickups.items){
+  for(const o of race?[]:pickups.items){
     const sprite=badge(o.type);
     sprites.set(o.id,sprite);
     root.add(sprite);
@@ -71,7 +80,7 @@ export function createDistricts(mall,scene,data,burst,plane,texture,badge=itemBa
       seeds.geometry=art.seed.geometry;
       seeds.material=art.seed.material;
     }
-    for(const o of pickups.items) {
+    for(const o of race?[]:pickups.items) {
       const model=art.model(o.type);
       if(!model) continue;
       const old=sprites.get(o.id);
@@ -150,7 +159,7 @@ export function createDistricts(mall,scene,data,burst,plane,texture,badge=itemBa
     for(const spark of burst.sparks) if(age<spark.lifeMs)
       put(spark.mesh,x+spark.dx,at,spark.dy,0,1-age/spark.lifeMs);
   }
-  function hazards(s,t,r) {
+  function hazards(s,t,r,lead=s) {
     for(const row of rows){
       if(row.end<s-7) continue;
       if(row.start>s+71) break;
@@ -164,10 +173,10 @@ export function createDistricts(mall,scene,data,burst,plane,texture,badge=itemBa
           shatter(name,lanes[j],at,depth,t-r.broken[key]);
           continue;
         }
-        if(row.end<s-.42 || (motion && s<motion.fromS)) continue;
+        if(row.end<s-.42 || (motion && lead<motion.fromS)) continue;
         let x=lanes[j],y=0,rx=0,rz=0;
-        if(motion && s<motion.lockS){
-          const m=motion,u=ease((m.lockS-s)/(m.lockS-m.fromS));
+        if(motion && lead<motion.lockS){
+          const m=motion,u=ease((m.lockS-lead)/(m.lockS-m.fromS));
           x+=(m.fromX-x)*u;
           y=m.fromY*u;
           if(m.rotationAxis==='X') rx=m.fromDeg*u;
@@ -184,17 +193,17 @@ export function createDistricts(mall,scene,data,burst,plane,texture,badge=itemBa
   }
   const target=new T.Vector3();
   let pullTarget;
-  function update({s,t,x:ballX,y:ballY,rewards:r},won,compact) {
+  function update({s,t,x:ballX,y:ballY,rewards:r,lead},won,compact) {
     root.position.set(0,-H(s),s);
     for(const o of live) o.count=0;
     environment(s,t,r,compact,won);
-    hazards(s,t,r);
+    hazards(s,t,r,lead);
     pullTarget=null;
-    for(const o of pickups.seeds){
+    for(const o of race?.seeds??pickups.seeds){
       if(o.s<s-.375) continue;
       if(o.s>s+40) break;
       const i=Number(o.id.slice(1))-1;
-      if(r.collected[i>>>5]&(1<<(i&31))) continue;
+      if(!o.next && r.collected[i>>>5]&(1<<(i&31))) continue;
       const pull=r.item==='magnet'?ease(clamp(1-(o.s-s)/3)):0;
       const x=lanes[o.lane];
       const px=x+pull*(ballX-x), py=o.height+(ballY+.42-o.height)*pull;
@@ -205,7 +214,7 @@ export function createDistricts(mall,scene,data,burst,plane,texture,badge=itemBa
       if(pull && !pullTarget && o.s-s>.52)
         pullTarget=target.set(px,H(o.s)-H(s)+py,s-o.s);
     }
-    for(const o of pickups.items){
+    for(const o of race?[]:pickups.items){
       const sprite=sprites.get(o.id);
       sprite.visible=o.s>=s-.375 && o.s<s+40 && !r.taken.includes(o.id);
       if(sprite.visible) sprite.position.set(lanes[o.lane],H(o.s)+.75+.05*Math.sin(t*.005),-o.s);

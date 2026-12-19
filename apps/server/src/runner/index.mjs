@@ -321,7 +321,7 @@ export class Room {
 }
 
 export function attachRunner(httpServer) {
-  const wss = new WebSocketServer({server:httpServer,path:PATH,maxPayload:8192});
+  const wss = new WebSocketServer(httpServer ? {server:httpServer,path:PATH,maxPayload:8192} : {noServer:true,maxPayload:8192});
   const rooms = new Map();
   wss.on('connection', ws => {
     let room, seat, diagnostic, relayOwner;

@@ -41,7 +41,7 @@ function bubble(){
   return shell;
 }
 
-export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false}={}){
+export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false,race=null}={}){
   const renderer=new T.WebGLRenderer({canvas,context,antialias:!lowPower,alpha:false,
     powerPreference:lowPower?'default':'high-performance'});
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(60,1,.04,62);
@@ -78,6 +78,7 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
   const ball=new T.Group(), shell=bubble(), mice=[mouse(paint,false),mouse(paint,true)];
   ball.add(shell,...mice.map(m=>m.body));
   scene.add(ball);
+  const rival=race?.setup(scene,bubble(),ball,mice);
   let disposed=false;
   const assets=import('./assets.mjs');
   const cast=assets.then(m=>m.installAssets(scene,ball,mice,()=>disposed))
@@ -124,7 +125,7 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
       console.warn('商场资源未加载，保留基础场景',error);
     });
   const level=import('./districts.mjs')
-    .then(mod=>mod.loadDistricts(read,library,plane,texture))
+    .then(mod=>mod.loadDistricts(read,library,plane,texture,race))
     .then(next=>{
       if(!next) return;
       if(disposed) return next.dispose();
@@ -149,8 +150,9 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
   function layout({mode,s}){
     for (let i=0;i<sections.length;i++) sections[i].position.z=(s-6*i+114)%60-54;
     gate.position.z=s-getFinish(mode);
+    gate.visible=!race;
     let count=0;
-    for(const row of getRows(mode)){
+    for(const row of race?.rows??getRows(mode)){
       if(row.start-s>48) break;
       if(row.end<s-.42) continue;
       for(let i=0;i<3;i++){
@@ -231,6 +233,7 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
     shell.material.uniforms.impact.value=shock;
     tilt+=(Math.sign(vx)-tilt)*clamp(dt*22);
     mice.forEach((m,i)=>{
+      if(rival && i!==state.i) return;
       if(m.sample){m.sample(state,fx);return;}
       const look=i===0?Math.max(shock,clamp((danger-.5)*2)):shock*.55;
       m.animate(t/1000,clamp(y*2),low,tilt,shock,look);
@@ -274,7 +277,8 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
         camera.rotation.x = -.45;
       }
     }
-    map.update(panel ? [] : getRows(state.mode),s,w,h,r,r3?districts.dynamic:null);
+    if(rival) rival.render(state,camera,districts,art,compact);
+    map.update(panel || state.intro ? [] : (race?.rows??getRows(state.mode)),s,w,h,r,r3?districts.dynamic:null);
     art?.update(ball,camera,r3 && r,fx,districts.pullTarget,compact || reduced);
     renderer.render(scene,camera);
   }

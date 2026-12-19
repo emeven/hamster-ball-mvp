@@ -79,6 +79,8 @@ function exit() {
   $('share').textContent='复制邀请链接';
   screen('home');
 }
+// Fetch the exit board once a pair forms, off the home page's critical path.
+let exitArtRequested=false;
 function room(prev) {
   const pair=state.present.every(Boolean),phase=pair?'ready':'waiting';
   if(document.body.dataset.screen!==phase){
@@ -87,6 +89,14 @@ function room(prev) {
   } else if(prev?.epoch===state.epoch && state.ready.every((r,i)=>r===prev.ready[i])) return;
   showNumber(code);
   if(!pair) return;
+  if(!exitArtRequested){
+    exitArtRequested=true;
+    for(const path of ['textures/board','controls/gold','controls/cream']){
+      const image=new Image();
+      image.fetchPriority='low';
+      image.src='/v3/art/ui-003/'+path+'.svg';
+    }
+  }
   showSeats(me,state.ready,'对手',[{text:'金丝熊 · 左道'},{text:'白鼠 · 右道'}]);
   showLock(state.ready.some(Boolean));
   // Model downloads in the background must never gate the ready button.

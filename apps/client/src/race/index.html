@@ -31,6 +31,7 @@
 <div class="ribbon">双球竞速</div>
 <button class="gold" id="create" disabled>邀请好友一起玩</button>
 <button id="openJoin" disabled>加入房间</button>
+<button id="solo" disabled>单人试跑</button>
 <button id="help" disabled>怎么玩？</button>
 </nav></section>
 <form id="join" class="paper" hidden>
@@ -51,7 +52,7 @@
 <button id="leave">退出房间</button>
 </section>
   <div class="card" id="result" hidden>
-    <div class="ribbon">双球竞速</div><h2 id="verdict"></h2><p id="reason"></p>
+    <div class="ribbon" id="resultMode">双球竞速</div><h2 id="verdict"></h2><p id="reason"></p>
     <div id="summary"></div>
     <button id="retry" class="gold">再来一局</button><button id="return">退出房间</button>
   </div>
@@ -62,7 +63,8 @@
   <h2 id="guideTitle">一人一球，活到最后就赢</h2>
   <p>方向键、WASD 或滑动屏幕。左右换道，上跳下蹲，空中向下快速落地。预告从下往上看，× 需要换道。</p>
   <p>撞障碍会减速、掉耐久。5 颗心耗尽或被购物车追上就淘汰。瓜子各吃各的，连收加分，能量满后无敌冲刺 5 秒。</p>
-  <p>道具抢到就用。磁铁吸瓜子，护盾挡一次，辣椒加速，礼盒随机开出一种效果。并排时攻击道具变增益。</p>
+  <p>单人试跑直接出发，尽量跑得更远。没有对手，攻击道具换成磁铁和护盾。</p>
+  <p>双人竞速中，道具抢到就用。磁铁吸瓜子，护盾挡一次，辣椒加速，礼盒随机开出一种效果。并排时攻击道具变增益。</p>
   <p>领先留香蕉皮，落后放闪电。收到预警就换道，也可以跳过香蕉皮、下蹲躲闪电。平时可穿过对手，冲撞生效时要错开。</p>
   <button class="gold" id="understood">知道了</button>
 </dialog>

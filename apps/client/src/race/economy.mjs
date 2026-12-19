@@ -154,10 +154,13 @@ export function economy(canvas,invalidate=()=>{}){
       if(t-b.hitAt<260)oval(0,0,radius,radius,'#f7563333','#ffa282',k*.035);
       c.restore();
     }
-    const d=q.s-s,peer=point(q.s,q.x,q.y+.5);
-    p.onScreen=intro || (d>-.56 && d<42 && (Math.abs(q.x-p.x)>=.77||Math.abs(d)>=.83)
-      && peer.x>0 && peer.x<w && peer.y>0 && peer.y<h);
-    if(p.onScreen) objects.push({at:q.s,player:q});
+    p.onScreen=false;
+    if(q){
+      const d=q.s-s,peer=point(q.s,q.x,q.y+.5);
+      p.onScreen=intro || (d>-.56 && d<42 && (Math.abs(q.x-p.x)>=.77||Math.abs(d)>=.83)
+        && peer.x>0 && peer.x<w && peer.y>0 && peer.y<h);
+      if(p.onScreen) objects.push({at:q.s,player:q});
+    }
     objects.push({at:p.s,player:p});
     objects.sort((a,b)=>b.at-a.at);
     for(const o of objects){

@@ -30,7 +30,7 @@ export function project(world,i,at,inputs,intro=false,countdownMs,previous) {
     return next;
   });
   const p=mobile[i],other=mobile[1-i];
-  const total=p.s,delta=other.s-total,lap=lapAt(total);
+  const total=p.s,delta=other?other.s-total:0,lap=lapAt(total);
   const r={...p.loot,broken:{},taken:[],dominoAt:world.domino[lap]??null};
   if(lap!==lapAt(world.players[i].s)) r.collected=Array(7).fill(0);
   for(const [id,stamp] of Object.entries(world.broken)){
@@ -43,11 +43,12 @@ export function project(world,i,at,inputs,intro=false,countdownMs,previous) {
     const s=n*LAP+o.s;
     if(s>total+42) break;
     if(s<total-.375) continue;
-    const type=itemAt(o,n,i,delta,world.claims[key(n,o.id)],world.t);
+    const type=itemAt(o,n,i,delta,world.claims[key(n,o.id)],world.t,!other);
     if(type) pads.push({...o,s:s-lap*LAP,type});
   }
-  p.s=local(total);other.s=p.s+delta;
-  if(intro) {p.x=-.61;other.x=.61;p.countdownMs=other.countdownMs=2500;}
-  return {...p,race,other,pads,total,delta,lead:Math.max(p.s,other.s),intro,
+  p.s=local(total);
+  if(other) other.s=p.s+delta;
+  if(intro && other) {p.x=-.61;other.x=.61;p.countdownMs=other.countdownMs=2500;}
+  return {...p,race,other,pads,total,delta,lead:p.s+Math.max(0,delta),intro,
     hazards:world.attacks.filter(a=>a.from!==i).map(a=>({...a,s:a.s==null?null:a.s-lap*LAP})),rewards:r};
 }

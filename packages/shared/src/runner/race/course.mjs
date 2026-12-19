@@ -45,7 +45,12 @@ export const items=pickups.items.map(o=>o.type==='double'?{...o,type:'chili'}:o)
 
 // Deterministic point-specific thresholds. As the gap closes fewer points
 // qualify for a defensive/speed substitution or a second, private pickup.
-export function itemAt(o,lap,i,d,claim,now) {
+export function itemAt(o,lap,i,d,claim,now,solo=false) {
+  // A single runner has no target and no trailing-player refills.
+  if(solo){
+    if(claim) return null;
+    return o.type==='attack'?'magnet':o.type==='ram'?'shield':o.type;
+  }
   const rank=((o.index*37+lap*17)%100)/100;
   const aid=(o.index+lap)%2?'shield':'chili';
   if(claim){

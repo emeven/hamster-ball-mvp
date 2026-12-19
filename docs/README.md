@@ -15,6 +15,7 @@
 - [GD-001 新版跑酷 GDD](01-game-design/GD-001-GDD.md) · GD-004 已同步固定分工、换角锁定、取消准备与重试换路规则
 - [GD-002 核心操作与手感规格](01-game-design/GD-002-Controls.md)
 - [GD-003 核心参数与双人操作负担复核](01-game-design/GD-003.md) · [DEC-023](00-project/decisions.md) · 51 排纸面复核通过，追赶初距及恢复上限优先试调 2.70 U，2.16 U 作对照，待双设备验证
+- [GD-006 无尽跑酷与数值体系](01-game-design/GD-006.md) · Sprint 4，5 分钟速度封顶、10 分钟难度封顶，阶段积分与导演预算待实测
 - [GD-005 道具与双人奖励](01-game-design/GD-005.md) · Sprint 3 设计规格，含共享能量、无敌撞碎和车球同步提速，待联机验证
 - [LEVEL-001 世界观与第一章《失控购物车》](02-world-level/LEVEL-001.md) · 已确认上下层商场布局（LEVEL-DEC-006）
 - [LEVEL-002《失控购物车》100 秒固定路线与双人输入表](02-world-level/LEVEL-002.md) · [00 纸面复核通过](00-project/PROD-003.md)，待交叉检查与真机验证

@@ -23,12 +23,15 @@ export function createDistricts(mall,scene,data,burst,plane,texture,badge=itemBa
   const rows=race?.rows??getRows(), root=new T.Group(), lanes=pickups.laneCenters;
   const art=new Map([...mall.children,...scene.children].map(o=>[o.name,o]));
   const wood=art.get('Track_6').material;
-  const ghost=wood.clone();
+  // Race draws two independently animated characters. Spend the extra
+  // budget on nearby geometry; use the same painted atlas without PBR.
+  const surface=race?new T.MeshLambertMaterial({map:wood.map,vertexColors:wood.vertexColors}):wood;
+  const ghost=surface.clone();
   ghost.transparent=true; ghost.depthWrite=false; ghost.opacity=.19;
   const mark=new T.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,opacity:.32});
   const hint=new T.MeshBasicMaterial({color:0xffa637,transparent:true,depthWrite:false,opacity:.88,fog:false});
   const batches=new Map(), scenery=[], live=[], sprites=new Map();
-  function batch(name,list=live,material=wood,geometry=art.get(name)?.geometry){
+  function batch(name,list=live,material=surface,geometry=art.get(name)?.geometry){
     if(!geometry) throw Error('Missing R3 mesh '+name);
     const obj=new T.InstancedMesh(geometry,material,64);
     obj.name=name;
@@ -58,7 +61,7 @@ export function createDistricts(mall,scene,data,burst,plane,texture,badge=itemBa
   for(const o of animated) {
     const name=o.name;
     o.name+='-moving';
-    if(!batches.has(o.name)) batch(o.name,live,wood,art.get(name).geometry);
+    if(!batches.has(o.name)) batch(o.name,live,surface,art.get(name).geometry);
   }
   for(const name of ['Track_6','Viaduct','LiftRails','ShoppingCart']) batch(name,scenery);
   for(const [name,bits] of Object.entries(burst.blocks)){
@@ -118,10 +121,12 @@ export function createDistricts(mall,scene,data,burst,plane,texture,badge=itemBa
   function flush(list) {
     for(const o of list) if((o.visible=o.count>0)) o.instanceMatrix.needsUpdate=true;
   }
-  let segment,previousCompact,previousWin;
-  function environment(s,t,r,compact,won){
+  let segment,previousCompact,previousWin,previousReduced;
+  function environment(s,t,r,compact,won,reduced){
+    const range=race?(reduced?18:compact?30:40):compact?40:56;
     const index=Math.floor(s/6);
-    if(segment!==index || compact!==previousCompact || won!==previousWin){
+    if(segment!==index || compact!==previousCompact || won!==previousWin || reduced!==previousReduced){
+      previousReduced=reduced;
       segment=index; previousCompact=compact; previousWin=won;
       for(const o of scenery) o.count=0;
       for(let i=Math.max(0,index-1);i<=Math.min(index+14,data.tiles.length-1);i++){
@@ -130,15 +135,15 @@ export function createDistricts(mall,scene,data,burst,plane,texture,badge=itemBa
         if(extra) put(extra,0,at);
       }
       for(const o of fixed){
-        if(o.s<index*6-10) continue;
-        if(o.s>index*6+(compact?40:56)) break;
+        if(o.s<index*6-(race?4:10)) continue;
+        if(o.s>index*6+range) break;
         put(o.name,o.x,o.s,o.y,o.yaw,o.size);
       }
       if(won) put(data.finishOnly.mesh,0,data.finishOnly.s);
       flush(scenery);
     }
     for(const {name,x,s:at,yaw,y,size,m} of animated){
-      if(at<s-14 || at>s+(compact?42:56)) continue;
+      if(at<s-14 || at>s+(race?range+2:compact?42:56)) continue;
       const u=m.channel==='fallOut' ? (r.dominoAt==null?0:clamp((t-r.dominoAt-m.delay)/m.ms))
         : 1-Math.abs(t/m.ms%2-1);
       const v=m.from+(m.to-m.from)*ease(u);
@@ -193,10 +198,10 @@ export function createDistricts(mall,scene,data,burst,plane,texture,badge=itemBa
   }
   const target=new T.Vector3();
   let pullTarget;
-  function update({s,t,x:ballX,y:ballY,rewards:r,lead},won,compact) {
+  function update({s,t,x:ballX,y:ballY,rewards:r,lead},won,compact,reduced=false) {
     root.position.set(0,-H(s),s);
     for(const o of live) o.count=0;
-    environment(s,t,r,compact,won);
+    environment(s,t,r,compact,won,reduced);
     hazards(s,t,r,lead);
     pullTarget=null;
     for(const o of race?.seeds??pickups.seeds){
@@ -222,6 +227,7 @@ export function createDistricts(mall,scene,data,burst,plane,texture,badge=itemBa
     flush(live);
   }
   return {root,H,update,dynamic,install,get pullTarget(){return pullTarget;},dispose(){
+    if(race) surface.dispose();
     root.removeFromParent();
     for(const obj of batches.values()) obj.dispose();
     for(const obj of sprites.values()) if(obj.isSprite){obj.material.map?.dispose();obj.material.dispose();}

@@ -1,4 +1,4 @@
-"""Run against a local server. Set GRAPHICS=3d to require R3 on both clients."""
+"""Run against a local server. Set GRAPHICS=auto for adaptive play or 3d to keep WebGL."""
 from playwright.sync_api import sync_playwright
 import os
 base=os.environ.get('RACE_URL','http://127.0.0.1:2568/race/')
@@ -46,7 +46,7 @@ with sync_playwright() as pl:
   c.goto(base+'?roomId='+a.inner_text('#number')+'&view='+mode)
   for p in pages:
    p.wait_for_selector('#ready:visible')
-   if mode=='3d':p.wait_for_selector('#game[data-level=r3][data-art="10"][data-cast="2"]')
+   if mode in ('3d','auto'):p.wait_for_selector('#game[data-level=r3][data-art="10"][data-cast="2"]')
   progress('two seats')
   c.tap('#ready');a.click('#ready')
   for p in pages:p.wait_for_selector('body[data-screen="running"]',state='attached')
@@ -67,6 +67,13 @@ with sync_playwright() as pl:
    print('input',p.evaluate("outgoing.map(e=>e.action)"),p.evaluate("raceLog.at(-1)?.world.players.map(p=>[p[0][2],p[0][6],p[0][23]])"))
    assert p.evaluate('outgoing[0].action')==('right' if i==0 else 'up')
    p.wait_for_function('raceLog.some(m=>m.world.players.every(v=>v[0][23]>0))')
+  for p in pages:
+   tier=p.get_attribute('#game','data-quality')
+   print('render tier',tier)
+   if mode=='3d':assert tier in ('full','compact')
+   if mode=='light':assert tier=='economy'
+   if tier=='economy' and mode=='auto':
+    assert p.locator('canvas.economy').count()==1
   if not live:
    c.evaluate("channel.close()")
    a.wait_for_function("raceLog.some(m=>m.phase==='paused')")

@@ -5,7 +5,7 @@ import {mouse,shop,street,obstacle,finishGate} from './models.mjs';
 
 const clamp = x=>Math.min(1,Math.max(0,x));
 
-function bubble(){
+function bubble(race){
   const mat=new T.ShaderMaterial({
     transparent:true,depthWrite:false,
     uniforms:{power:{value:0},roll:{value:0},damage:{value:0},impact:{value:0}},
@@ -36,7 +36,7 @@ function bubble(){
         gl_FragColor=vec4(mix(tint,vec3(1.,.36,.22),impact),min(1.,.058+1.25*f+.91*glint+.13*ring+.83*crack+.14*impact));
       }`
   });
-  const shell=new T.Mesh(new T.SphereGeometry(.5,48,32),mat);
+  const shell=new T.Mesh(new T.SphereGeometry(.5,race?28:48,race?18:32),mat);
   shell.renderOrder=3;
   return shell;
 }
@@ -75,10 +75,10 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
   const kinds=['wall','low','bar'];
   const prototypes=Object.fromEntries(kinds.map(k=>[k,obstacle(paint,k)]));
   const slots=[];
-  const ball=new T.Group(), shell=bubble(), mice=[mouse(paint,false),mouse(paint,true)];
+  const ball=new T.Group(), shell=bubble(race), mice=[mouse(paint,false),mouse(paint,true)];
   ball.add(shell,...mice.map(m=>m.body));
   scene.add(ball);
-  const rival=race?.setup(scene,bubble(),ball,mice);
+  const rival=race?.setup(scene,bubble(race),ball,mice);
   let disposed=false;
   const assets=import('./assets.mjs');
   const cast=assets.then(m=>m.installAssets(scene,ball,mice,()=>disposed))
@@ -189,7 +189,7 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
     if(!(w&&h)) return;
     // One downgrade per session. Never feed frame times back into the game,
     // or resize repeatedly when performance hovers around the threshold.
-    if(panel || document.hidden || !mall){
+    if(race || panel || document.hidden || !mall){
       samples=slow=0;
     } else if(!reduced){
       if(dt>.036) slow++;
@@ -206,8 +206,9 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
       // Keep the camera and HUD in CSS pixels. Limit multisample work on touch devices.
       const touch=window.matchMedia('(pointer:coarse)').matches;
       compact=touch || w<h;
-      const ratio=Math.min(touch?1.25:1.65,devicePixelRatio,
-        Math.sqrt((touch?780000:1450000)/(w*h)));
+      const pixels=race?(touch?440000:920000):(touch?780000:1450000);
+      const ratio=Math.min(race?1.15:touch?1.25:1.65,devicePixelRatio,
+        Math.sqrt(pixels/(w*h)));
       renderer.setDrawingBufferSize(w,h,reduced?ratio*.72:ratio);
       camera.aspect=w/h;
     }
@@ -218,7 +219,7 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
     if(mall) mall.root.visible=!r3 && !race;
     camera.far=r3?84:62;
     scene.fog.far=r3?86:54;
-    if(r3) districts.update(state,won,compact);
+    if(r3) districts.update(state,won,compact,!!race && reduced);
     else if(mall && !race) mall.update(state,won,compact);
     else layout(state);
     const danger=clamp(1-(fx?.ratio ?? gap/maxGap));
@@ -302,5 +303,6 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
     return {ballX:(point.x+1)*width/2,ballY:(1-point.y)*height/2,
       camera:camera.position.toArray(),fov:camera.fov};
   }
-  return {render,dispose,projection,ready};
+  function reduce(){ reduced=true;width=0; }
+  return {render,dispose,projection,ready,reduce};
 }

@@ -1,3 +1,4 @@
+import {soloTrial} from './solo.mjs';
 import {frameBudget,raceClock} from './pacing.mjs';
 import {bind} from '/v3/input/index.mjs';
 import * as audio from '/v3/audio.mjs';
@@ -13,7 +14,7 @@ const now=()=>performance.now();
 const budget=frameBudget();
 const game=$('game'), params=new URLSearchParams(location.search);
 const feedback=createFeedback(),paintCode=bindRoomCode();
-let previous,view,socket,code='',token='',me=0,state,seq=0,pending=[],clock,rtt=0,last,
+let previous,view,trial,socket,code='',token='',me=0,state,seq=0,pending=[],clock,rtt=0,last,
   retry,tries=0,closed=true,toastTimer,lastFrame=0,shownAt=0,order=0,near=false,
   cue=[],recent,connected=false;
 function status(message) {
@@ -57,6 +58,7 @@ function reset() {
   pending=[];cue=[];recent=null;near=false;
   feedback.reset(); resetHUD();
   $('danger').hidden=true;
+  for(const id of ['order','relative','pace']) $(id).textContent='';
   $('count').hidden=true;
   delete $('danger').dataset.id;
 }
@@ -65,7 +67,39 @@ function send(m) {
   socket.send(JSON.stringify({round:state?.round,epoch:state?.epoch,...m}));
   return true;
 }
+const remoteNote=$('exitNote').textContent;
+function trialUI(active){
+  $('rival').hidden=$('net').hidden=active;
+  $('exitNote').textContent=active?'试跑已暂停，确认退出后将返回首页。':remoteNote;
+  $('resultMode').textContent=active?'单人试跑':'双球竞速';
+  $('return').textContent=active?'返回首页':'退出房间';
+}
+function startTrial(){
+  reset();
+  me=0;
+  state=trial=soloTrial(now());
+  trialUI(true);
+  warmExitArt();
+  screen('countdown');
+}
+function endTrial(){
+  const {s,loot,reason}=trial.world.players[0];
+  screen('result');
+  $('verdict').textContent=Math.floor(s)+' 米';
+  $('reason').textContent=reason==='caught'?'被购物车追上':'耐久耗尽';
+  $('summary').textContent=loot.seeds+' 颗瓜子 · '+loot.score+' 分 · 爆发 '+loot.bursts+' 次';
+  $('retry').disabled=false;
+  $('retry').textContent='再来一局';
+  audio.finish('lost',reason==='broken'?['hit']:[]);
+}
 function exit() {
+  if(trial){
+    trial=state=null;
+    trialUI(false);
+    reset();
+    screen('home');
+    return;
+  }
   closed=true;
   clearTimeout(retry);
   send({type:'leave'});
@@ -79,16 +113,9 @@ function exit() {
   $('share').textContent='复制邀请链接';
   screen('home');
 }
-// Fetch the exit board once a pair forms, off the home page's critical path.
+// Fetch the exit board after mode selection, off the home page’s critical path.
 let exitArtRequested=false;
-function room(prev) {
-  const pair=state.present.every(Boolean),phase=pair?'ready':'waiting';
-  if(document.body.dataset.screen!==phase){
-    screen(phase);
-    $('link').hidden=true;
-  } else if(prev?.epoch===state.epoch && state.ready.every((r,i)=>r===prev.ready[i])) return;
-  showNumber(code);
-  if(!pair) return;
+function warmExitArt(){
   if(!exitArtRequested){
     exitArtRequested=true;
     for(const path of ['textures/board','controls/gold','controls/cream']){
@@ -97,6 +124,16 @@ function room(prev) {
       image.src='/v3/art/ui-003/'+path+'.svg';
     }
   }
+}
+function room(prev) {
+  const pair=state.present.every(Boolean),phase=pair?'ready':'waiting';
+  if(document.body.dataset.screen!==phase){
+    screen(phase);
+    $('link').hidden=true;
+  } else if(prev?.epoch===state.epoch && state.ready.every((r,i)=>r===prev.ready[i])) return;
+  showNumber(code);
+  if(!pair) return;
+  warmExitArt();
   showSeats(me,state.ready,'对手',[{text:'金丝熊 · 左道'},{text:'白鼠 · 右道'}]);
   showLock(state.ready.some(Boolean));
   // Model downloads in the background must never gate the ready button.
@@ -168,7 +205,10 @@ function receive(m) {
   if(m.phase==='paused') return pause('对局和道具计时已冻结，等待双方恢复');
   if(m.phase!=='running') return;
   pending=pending.filter(e=>e.seq>state.world.players[me].ack);
-  for(const e of m.events) {
+  confirmEvents(m.events);
+}
+function confirmEvents(events){
+  for(const e of events) {
     feedback.confirm(e);
     if(e.type==='item') recent={until:e.at+1250,text:(e.box?'开箱 · ':e.repeat?'追赶 · ':'')+names[e.result]};
     if(e.type==='slow') {recent={until:e.at+1200,text:names[e.source]+' · 减速'};cue.push('hit');}
@@ -204,6 +244,7 @@ setInterval(()=>{
 },1000);
 bind(game,action=>{
   if(state?.phase!=='running'||document.hidden||$('exitPrompt').open)return false;
+  if(trial) return trial.input(action,now());
   // A congested GPU can keep received snapshots queued behind a long
   // frame. Bound visual extrapolation only. A fresh gesture must carry
   // the current synced input clock, never the stale display horizon.
@@ -215,6 +256,7 @@ bind(game,action=>{
 document.addEventListener('visibilitychange',()=>{
   lastFrame=0;budget.reset();
   if(document.hidden) audio.silence();
+  if(trial){trial.resume(now());return;}
   send({type:'focus',away:document.hidden});
   if(!document.hidden && socket && now()-last>5000) connect();
 });
@@ -230,33 +272,36 @@ $('net').onclick=()=>{
   updateStats();
 };
 $('create').onclick=()=>join('');
+$('solo').onclick=startTrial;
 $('openJoin').onclick=()=>showJoin();
 $('back').onclick=()=>screen('home');
 $('join').onsubmit=e=>{e.preventDefault();if(validCode($('code').value)) join($('code').value);};
 $('swap').onclick=()=>send({type:'swap'});
-$('ready').onclick=$('retry').onclick=()=>send({type:'ready',value:!state.ready[me]});
+$('ready').onclick=$('retry').onclick=()=>{
+  if(trial) return startTrial();
+  send({type:'ready',value:!state.ready[me]});
+};
 $('help').onclick=()=>$('raceGuide').showModal();
 $('understood').onclick=()=>$('raceGuide').close();
 $('copy').onclick=()=>copyInvite(code,url=>{
   $('link').hidden=false;$('link').value=url;$('link').select();
 });
 bindExitPrompt(exit);
+$('exitRun').addEventListener('click',()=>{if(trial) audio.silence();});
+$('exitPrompt').addEventListener('close',()=>{
+  if(trial){trial.resume(now());lastFrame=0;budget.reset();}
+});
 $('leave').onclick=$('return').onclick=$('quit').onclick=exit;
 $('recover').onclick=connect;
 
 function write(id,value) {if($(id).textContent!==value) $(id).textContent=value;}
-function hud(p,w,fx) {
+function rivalHUD(p,w) {
   const d=p.delta, meters=Math.abs(d), ahead=d<-.25,behind=d>.25;
   const sign=meters>.6?Math.sign(d):0;
   if(sign && order && sign!==order) recent={until:w.t+950,text:sign<0?'成功反超！':'对手反超'};
   if(sign) order=sign;
   write('order',(ahead?'领先 ':behind?'落后 ':'并排 ')+meters.toFixed(1)+' m');
   write('relative','对手 · '+lane(p.other.x)+' · '+p.other.hp+' ♥');
-  const statuses=[];
-  if(p.catchRate>.001 && !fx.burst) statuses.push('追赶 +'+Math.round(p.catchRate*100)+'%');
-  if(w.t<p.chiliUntil) statuses.push('辣椒');
-  if(w.t<p.slowUntil) statuses.push('减速');
-  write('pace',Math.floor(p.total)+' m　'+p.speed.toFixed(1)+' m/s　车距 '+Math.max(0,p.gap).toFixed(1)+' m'+(statuses.length?'　'+statuses.join(' '):''));
   const approaching=!p.onScreen && d<0 && d>-5 && p.other.speed>p.speed+.04;
   if(approaching&&!near) cue.push('approach');
   near=approaching;
@@ -274,6 +319,14 @@ function hud(p,w,fx) {
       if(a.seen==null) send({type:'seen',id:a.id});
     }
   } else if(own) write('danger',w.t<own.at?'冲撞蓄力中':'冲撞生效 · 靠近对手');
+}
+function hud(p,w,fx) {
+  if(p.other) rivalHUD(p,w);
+  const statuses=[];
+  if(p.catchRate>.001 && !fx.burst) statuses.push('追赶 +'+Math.round(p.catchRate*100)+'%');
+  if(w.t<p.chiliUntil) statuses.push('辣椒');
+  if(w.t<p.slowUntil) statuses.push('减速');
+  write('pace',Math.floor(p.total)+' m　'+p.speed.toFixed(1)+' m/s　车距 '+Math.max(0,p.gap).toFixed(1)+' m'+(statuses.length?'　'+statuses.join(' '):''));
   if(recent?.until>w.t) fx.effect={label:recent.text};
   else if(fx.effect && !fx.effect.label) fx.effect=null;
   fx.sounds.push(...cue);cue=[];
@@ -283,18 +336,28 @@ function hud(p,w,fx) {
 function frame() {
   requestAnimationFrame(frame);
   if(!view||document.hidden)return;
+  const stamp=now();
+  if(trial){
+    if(document.body.dataset.screen==='result') return;
+    if($('exitPrompt').open){trial.resume(stamp);return;}
+    trial.advance(stamp);
+    const events=trial.world.events;
+    if(events.length){confirmEvents(events);events.length=0;}
+    if(trial.phase==='result') return endTrial();
+    if(trial.phase!==document.body.dataset.screen) screen(trial.phase);
+  }
   const phase=state?.phase,live=phase==='running',count=phase==='countdown';
   if(!live && !count) return;
-  const stamp=now(),elapsed=lastFrame?stamp-lastFrame:0;
+  const elapsed=lastFrame?stamp-lastFrame:0;
   const dt=Math.min(.1,elapsed/1000);
   if(elapsed && gl && !switched) adjustQuality(budget.sample(elapsed));
   lastFrame=stamp;
   const w=state.world;
-  const countdown=Math.max(0,-clock.time(now(),state.begin));
+  const countdown=trial?trial.remaining:Math.max(0,-clock.time(stamp,state.begin));
   $('count').hidden=!count;
   if(count) write('count',String(Math.max(1,Math.ceil(countdown/1000))));
-  shownAt=live?clock.display(stamp,state,shownAt,elapsed):w.t;
-  const p=project(w,me,shownAt,pending,false,count?countdown:null,live?previous:null);
+  shownAt=live&&!trial?clock.display(stamp,state,shownAt,elapsed):w.t;
+  const p=project(w,me,shownAt,pending,false,count?countdown:null,live&&!trial?previous:null);
   previous=p;
   const fx=feedback.frame({...p,t:w.t},!live);
   view.render(p,dt,null,false,fx);
@@ -343,7 +406,7 @@ if(gl) {
 // Only now can a first click no longer be lost to the initial screen reset.
 screen('home');
 $('reload').hidden=true;
-for(const id of ['create','openJoin','help','sound','net']) $(id).disabled=false;
+for(const id of ['create','openJoin','solo','help','sound','net']) $(id).disabled=false;
 requestAnimationFrame(frame);
 const invitedCode=params.get('roomId')??params.get('room');
 if(validCode(invitedCode)) join(invitedCode);

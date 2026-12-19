@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {soloTrial} from '../../apps/client/src/race/solo.mjs';
 import {raceClock,frameBudget,progress} from '../../apps/client/src/race/pacing.mjs';
 import {items,rows,seeds,itemAt,catchUp,rules as R,LAP,local} from '../../packages/shared/src/runner/race/course.mjs';
 import {startRace,tick,warned,drive,pace} from '../../packages/shared/src/runner/race/sim.mjs';
@@ -271,4 +272,66 @@ test('sustained slow frames reduce detail, isolated stalls and pause gaps do not
   for(let i=0;i<5;i++)assert.equal(meter.sample(80),i===4?2:1);
   meter.reset();
   assert.equal(meter.sample(16),2);
+});
+
+test('solo clock, both control axes, suspension, cart failure and clean restart',()=>{
+  const trial=soloTrial(100),w=trial.world,p=w.players[0];
+  assert.equal(w.players.length,1);
+  trial.advance(3099);
+  assert.equal(trial.phase,'countdown');
+  assert.equal(trial.input('right',3099),false);
+  trial.advance(3100);
+  assert.equal(trial.phase,'running');
+  assert(trial.input('right',3102.3));
+  assert(trial.input('up',3103.5));
+  trial.advance(3250);
+  assert(p.y>0 && p.x>-.05);
+  const frozen=w.t;
+  trial.resume(90000);
+  trial.advance(90005);
+  assert.equal(w.t,frozen+5);
+  assert(trial.input('down',90006));
+  trial.advance(90155);
+  assert.equal(p.pose,'crouch');
+  trial.advance(93000);
+  assert.equal(w.t,frozen+305);
+  const idle=soloTrial(0);
+  for(let now=3000;now<=40000;now+=50) idle.advance(now);
+  assert.equal(idle.phase,'result');
+  assert.equal(idle.world.result.reason,'caught');
+  assert.equal(idle.world.t,idle.world.result.at);
+  const fresh=soloTrial(40000);
+  assert.equal(fresh.remaining,3000);
+  assert.deepEqual(fresh.world,startRace({solo:true}));
+  fresh.world.players[0].hp=0;
+  fresh.advance(43005);
+  assert.equal(fresh.world.result.reason,'broken');
+});
+
+test('solo pads and mystery boxes award only usable items, without any attacks',()=>{
+  for(let lap=0;lap<4;lap++) for(const o of items){
+    const w=startRace({solo:true}),p=w.players[0];
+    w.t=p.t=7000;
+    p.s=lap*LAP+o.s-.375;
+    p.pad=o.index;
+    p.x=(o.lane-1)*1.25;p.target=p.lastLane=o.lane-1;
+    tick(w);
+    const event=w.events.find(e=>e.type==='item');
+    assert(event && ['magnet','shield','chili'].includes(event.result),o.id);
+    assert.equal(event.point.type,itemAt(o,lap,0,0,null,7000,true));
+    assert.equal(w.attacks.length,0);
+    assert.equal(p.catchRate,0);
+  }
+});
+
+test('solo: both fork paths can loop, collect and burst without a second ball',()=>{
+  for(const safe of [true,false]){
+    const w=startRace({solo:true}),p=w.players[0],act=pilot(safe);
+    for(let n=0;n<60000;n++)tick(w,[act(p)]);
+    assert(!w.result && p.s>2*LAP && p.hp===5);
+    assert(p.loot.seeds>0 && p.loot.bursts>0 && p.loot.score>0);
+    assert.equal(p.gap,p.s-w.cart);
+    assert.equal(w.attacks.length,0);
+    assert(w.events.length<50 && Object.keys(w.claims).length<5 && Object.keys(w.domino).length<3);
+  }
 });

@@ -71,16 +71,19 @@ function setup(scene,shell,ball,mice) {
     const {other:q,t,s,intro}=p;
     drawSeeds(p,!districts && !intro);
     const H=districts?.H??(()=>0),floor=H(s);
-    const d=q.s-s;
-    const same=Math.abs(q.x-p.x)<.77 && Math.abs(d)<.83;
-    rival.visible=shadow.visible=intro || (d>-.56 && d<58 && !same);
-    rival.position.set(q.x,H(q.s)-floor+q.y+.5*q.height/.85,-d);
-    rival.scale.y=q.height/.85;
-    shadow.position.set(q.x,H(q.s)-floor+.025,-d);
-    shell.material.uniforms.roll.value=q.s*2;
-    shell.material.uniforms.power.value=t-q.loot.burstAt<5000?1:q.loot.item==='shield'?-1:0;
-    shell.material.uniforms.damage.value=(5-q.hp)/4;
-    shell.material.uniforms.impact.value=clamp(1-(t-q.hitAt)/260);
+    rival.visible=shadow.visible=false;
+    if(q){
+      const d=q.s-s;
+      const same=Math.abs(q.x-p.x)<.77 && Math.abs(d)<.83;
+      rival.visible=shadow.visible=intro || (d>-.56 && d<58 && !same);
+      rival.position.set(q.x,H(q.s)-floor+q.y+.5*q.height/.85,-d);
+      rival.scale.y=q.height/.85;
+      shadow.position.set(q.x,H(q.s)-floor+.025,-d);
+      shell.material.uniforms.roll.value=q.s*2;
+      shell.material.uniforms.power.value=t-q.loot.burstAt<5000?1:q.loot.item==='shield'?-1:0;
+      shell.material.uniforms.damage.value=(5-q.hp)/4;
+      shell.material.uniforms.impact.value=clamp(1-(t-q.hitAt)/260);
+    }
     for(let i=0;i<2;i++){
       const m=mice[i],parent=i===p.i?ball:rival;
       if(m.body.parent!==parent) parent.add(m.body);

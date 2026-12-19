@@ -15,8 +15,8 @@ export function racer(i) {
     loot:{score:0,combo:0,seeds:0,energy:0,bursts:0,burstAt:-10000,item:null,expires:0,
       collected:Array(7).fill(0)}};
 }
-export function startRace() {
-  return {t:0,players:[racer(0),racer(1)],cart:-R.cartGap,claims:{},broken:{},
+export function startRace({solo=false}={}) {
+  return {t:0,players:solo?[racer(0)]:[racer(0),racer(1)],cart:-R.cartGap,claims:{},broken:{},
     domino:{},attacks:[],serial:0,events:[],result:null};
 }
 function emit(w,p,type,fields={}) {
@@ -91,7 +91,7 @@ function collect(w,p,d,lap,s) {
     if(s>o.s+.375) {p.pad++; continue;}
     if(Math.abs(p.x-laneX(o.lane))>.375) break;
     const token=key(lap,o.id), claim=w.claims[token];
-    const type=itemAt(o,lap,p.i,d,claim,w.t);
+    const type=itemAt(o,lap,p.i,d,claim,w.t,w.players.length===1);
     if(type) {
       const slot=w.claims[token]??={at:w.t,mask:0,s:lap*LAP+o.s};
       slot.mask|=1<<p.i;
@@ -188,7 +188,8 @@ function resolve(w,a) {
 }
 export function tick(w,commands=[[],[]]) {
   if(w.result) return;
-  const before=w.players[1].s-w.players[0].s;
+  const [a,b]=w.players;
+  const before=b?b.s-a.s:0;
   w.t+=R.tick;
   w.cart=distanceAt(w.t)-R.cartGap;
   for(const p of w.players){
@@ -206,17 +207,18 @@ export function tick(w,commands=[[],[]]) {
     }
     if(old<660 && local(p.s)>=660) w.domino[lap]??=w.t;
   }
-  const difference=w.players[1].s-w.players[0].s;
+  const difference=b?b.s-a.s:0;
   for(const p of w.players) collect(w,p,p.i?-difference:difference,lapAt(p.s),local(p.s));
   for(const p of w.players) obstacles(w,p,lapAt(p.s),local(p.s));
   if(w.attacks.length) w.attacks=w.attacks.filter(a=>resolve(w,a));
   for(const p of w.players) {
     if(p.gap<=0 || p.hp<=0) p.reason=p.gap<=0?'caught':'broken';
   }
-  const [a,b]=w.players;
-  if(a.reason||b.reason) w.result={winner:a.reason?(b.reason?null:1):0,at:w.t};
+  if(!b){
+    if(a.reason) w.result={reason:a.reason,at:w.t};
+  } else if(a.reason||b.reason) w.result={winner:a.reason?(b.reason?null:1):0,at:w.t};
   if(w.t%500===0){
-    const rear=Math.min(a.s,b.s);
+    const rear=b?Math.min(a.s,b.s):a.s;
     for(const [id,o] of Object.entries(w.claims)) if(o.s<rear-3) delete w.claims[id];
     for(const id in w.broken) if(+id.split('/')[0]<lapAt(rear)) delete w.broken[id];
     for(const id in w.domino) if(+id<lapAt(rear)) delete w.domino[id];

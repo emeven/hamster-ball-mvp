@@ -160,7 +160,11 @@ function gameTime(){
 }
 bind(game,action=>{
   if(state?.phase!=='running'||document.hidden)return false;
-  const e={action,role:['left','right'].includes(action)?'A':'B',seq:++seq,at:gameTime()};
+  // A congested GPU can keep received snapshots queued behind a long
+  // frame. Bound visual extrapolation only. A fresh gesture must carry
+  // the current synced input clock, never the stale display horizon.
+  const at=Math.max(shownAt,now()+clock-state.zero);
+  const e={action,role:['left','right'].includes(action)?'A':'B',seq:++seq,at};
   if(!send({type:'input',...e}))return false;
   pending.push(e);return true;
 });

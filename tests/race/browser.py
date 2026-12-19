@@ -37,7 +37,16 @@ with sync_playwright() as pl:
   progress('two seats')
   c.tap('#ready');a.click('#ready')
   for p in pages:p.wait_for_selector('body[data-screen="running"]',state='attached')
-  a.keyboard.press('ArrowRight')
+  if mode=='light' and not live:
+   # Queue received states behind a busy frame immediately before a key
+   # edge. The current clock must win over the 580 ms visual horizon.
+   a.evaluate("""()=>{
+    const end=performance.now()+1450;
+    while(performance.now()<end){}
+    document.body.dispatchEvent(new KeyboardEvent('keydown',{code:'ArrowRight',bubbles:true}));
+   }""")
+  else:
+   a.keyboard.press('ArrowRight')
   touch=c.context.new_cdp_session(c);touch.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':150,'y':600}]})
   touch.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':[{'x':150,'y':520}]});touch.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
   a.wait_for_timeout(700)

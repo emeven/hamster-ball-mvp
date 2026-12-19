@@ -87,8 +87,8 @@ with sync_playwright() as pl:
   for p in pages:
    p.wait_for_selector('body[data-screen=running]',state='attached')
    assert p.evaluate("raceLog.some(m=>m.round===2 && m.world.players.every(p=>p[0][16]===5 && p[1][2]===0))")
-  a.click('#leave');a.click('#exit')
-  c.wait_for_selector('#invitation:visible')
+  a.click('#exitRun');a.click('#confirmExit')
+  c.wait_for_selector('#invite:visible')
   progress('retry and peer exit')
  finally:
   print('errors',errors[:3])

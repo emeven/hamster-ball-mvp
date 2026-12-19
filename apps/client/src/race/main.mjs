@@ -3,7 +3,8 @@ import {bind} from '/v3/input/index.mjs';
 import * as audio from '/v3/audio.mjs';
 import {createFeedback} from '/v3/feedback.mjs';
 import {rewardHUD,resetHUD} from '/v3/reward-hud.mjs';
-import {startRace} from '/v3/shared/race/sim.mjs';
+import {bindRoomCode,showNumber,showSeats,showLock,showGo,bindExitPrompt,copyInvite} from '/v3/lobby.mjs';
+import {validCode} from '/v3/shared/protocol/index.mjs';
 import {PATH,protocol,expand} from '/v3/shared/race/wire.mjs';
 import {names,project,lane} from './present.mjs';
 
@@ -11,9 +12,9 @@ const $=id=>document.getElementById(id);
 const now=()=>performance.now();
 const budget=frameBudget();
 const game=$('game'), params=new URLSearchParams(location.search);
-const feedback=createFeedback(),intro=startRace();
+const feedback=createFeedback(),paintCode=bindRoomCode();
 let previous,view,socket,code='',token='',me=0,state,seq=0,pending=[],clock,rtt=0,last,
-  retry,tries=0,closed=true,toastTimer,lastFrame=0,dirty=true,shownAt=0,order=0,near=false,
+  retry,tries=0,closed=true,toastTimer,lastFrame=0,shownAt=0,order=0,near=false,
   cue=[],recent,connected=false;
 function status(message) {
   clearTimeout(toastTimer);
@@ -23,15 +24,26 @@ function status(message) {
 }
 function screen(phase) {
   const playing=['countdown','running'].includes(phase);
+  if(document.body.dataset.screen==='countdown' && phase==='running') showGo();
   document.body.dataset.screen=phase;
   document.body.classList.toggle('playing',playing);
-  $('home').hidden=phase!=='home';
-  $('panel').hidden=playing||phase==='home';
+  $('panel').hidden=playing;
   $('hud').hidden=!playing;
-  $('leave').hidden=['home','join','result','pause'].includes(phase);
-  for(const id of ['join','room','result','pause']) $(id).hidden=id!==phase;
+  $('exitRun').hidden=!playing;
+  if(!playing && $('exitPrompt').open) $('exitPrompt').close();
+  $('stats').hidden=true;
+  for(const id of ['home','join','result','pause']) $(id).hidden=id!==phase;
+  const ready=phase==='ready';
+  $('room').hidden=!ready && phase!=='waiting' && phase!=='connecting';
+  $('receipt').hidden=ready;
+  $('invite').hidden=phase!=='waiting';
+  $('seats').hidden=$('ready').parentElement.hidden=!ready;
+  if(!$('room').hidden){
+    $(ready?'room':'receipt').append($('leave'));
+    $('title').textContent=phase==='connecting'?'正在连接…':'等待好友加入…';
+    $('chapter').textContent=phase==='connecting'?'双球竞速':'双球竞速　1/2';
+  }
   if(phase!=='running') audio.silence();
-  dirty=true;
   lastFrame=0;budget.reset();
 }
 function pause(text) {
@@ -61,20 +73,48 @@ function exit() {
   if(code) sessionStorage.removeItem('race/'+code);
   token=code='';state=null;me=0;connected=false;reset();
   history.replaceState(null,'','/race/');
-  $('latency').textContent='';
+  $('latency').textContent='信号';
+  $('net').classList.remove('poor');
   $('link').hidden=true;
+  $('share').textContent='复制邀请链接';
   screen('home');
 }
-function room() {
-  const pair=state.present.every(Boolean);
-  $('invitation').hidden=pair;
-  $('number').textContent=code;
-  $('roomTitle').textContent=pair?'两位选手已就位':'等待对手加入';
-  $('seats').textContent='你是'+(me?'白鼠 · 右道':'金丝熊 · 左道')+(pair?'　对手'+(state.ready[1-me]?'已准备':'准备中'):'');
-  $('ready').hidden=!pair;
-  // The course, controls and base renderer are installed before joining.
-  // A background model download must never block the other player's start.
+// Fetch the exit board once a pair forms, off the home page's critical path.
+let exitArtRequested=false;
+function room(prev) {
+  const pair=state.present.every(Boolean),phase=pair?'ready':'waiting';
+  if(document.body.dataset.screen!==phase){
+    screen(phase);
+    $('link').hidden=true;
+  } else if(prev?.epoch===state.epoch && state.ready.every((r,i)=>r===prev.ready[i])) return;
+  showNumber(code);
+  if(!pair) return;
+  if(!exitArtRequested){
+    exitArtRequested=true;
+    for(const path of ['textures/board','controls/gold','controls/cream']){
+      const image=new Image();
+      image.fetchPriority='low';
+      image.src='/v3/art/ui-003/'+path+'.svg';
+    }
+  }
+  showSeats(me,state.ready,'对手',[{text:'金丝熊 · 左道'},{text:'白鼠 · 右道'}]);
+  showLock(state.ready.some(Boolean));
+  // Model downloads in the background must never gate the ready button.
+  $('ready').classList.toggle('cancel',state.ready[me]);
   $('ready').textContent=state.ready[me]?'取消准备':'准备出发';
+}
+function showJoin(id='',message=''){
+  screen('join');
+  $('code').value=id;
+  $('joinError').textContent=message;
+  paintCode();
+  $('code').focus();
+  if(id) $('code').select();
+}
+function updateStats(){
+  if($('stats').hidden) return;
+  const tier={full:'标准',compact:'精简',economy:'轻量'}[game.dataset.quality];
+  $('stats').textContent=(connected?'已连接 · 往返 '+$('latency').textContent:closed?'尚未加入房间':'连接中…')+'\n画质 · '+tier;
 }
 function verdict() {
   const {players,result}=state.world;
@@ -96,10 +136,13 @@ function receive(m) {
     rtt=last-m.echo;
     clock.sync(m.now,last,m.echo);
     $('latency').textContent=Math.round(rtt)+' ms';
+    $('net').classList.toggle('poor',rtt>250);
+    updateStats();
     return;
   }
   if(m.type==='full'){
-    exit();status('房间已满，请换个房间号');return;
+    const id=code;
+    exit();showJoin(id,'房间已满，请换个房间号');return;
   }
   if(m.type==='seat'){
     tries=0;connected=true;me=m.i;token=m.token;code=m.code;
@@ -116,11 +159,11 @@ function receive(m) {
   state={...m,world:m.world?expand(m.world):null,arrival:last};
   const change=prev?.phase!==m.phase||prev.epoch!==m.epoch;
   if(change) {
-    screen(({lobby:'room',paused:'pause'})[m.phase]??m.phase);
+    if(m.phase!=='lobby' && m.phase!=='paused') screen(m.phase);
     if(m.phase==='result') audio.finish(m.world.result.winner===me?'won':'lost',[]);
     if(m.phase==='lobby' && prev?.world) status('对手已退出，房间已保留');
   }
-  if(m.phase==='lobby') return room();
+  if(m.phase==='lobby') return room(prev);
   if(m.phase==='result') return verdict();
   if(m.phase==='paused') return pause('对局和道具计时已冻结，等待双方恢复');
   if(m.phase!=='running') return;
@@ -138,7 +181,8 @@ function connect() {
   const ws=socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+PATH);
   old?.close();
   last=now();connected=false;clock=raceClock();state=null;
-  pause('正在同步竞速房间…');
+  if(tries || token) pause('正在同步竞速房间…');
+  else screen('connecting');
   ws.onopen=()=>{if(socket===ws) send({type:'join',code,token,version:protocol});};
   ws.onmessage=e=>{if(socket===ws)receive(JSON.parse(e.data));};
   ws.onclose=e=>{
@@ -149,7 +193,7 @@ function connect() {
   };
 }
 function join(id) {
-  closed=false;code=id;token=id?sessionStorage.getItem('race/'+id)||'':'';
+  closed=false;tries=0;rtt=0;code=id;token=id?sessionStorage.getItem('race/'+id)||'':'';
   connect();
 }
 setInterval(()=>{
@@ -159,7 +203,7 @@ setInterval(()=>{
   else send({type:'ping',time:now(),rtt});
 },1000);
 bind(game,action=>{
-  if(state?.phase!=='running'||document.hidden)return false;
+  if(state?.phase!=='running'||document.hidden||$('exitPrompt').open)return false;
   // A congested GPU can keep received snapshots queued behind a long
   // frame. Bound visual extrapolation only. A fresh gesture must carry
   // the current synced input clock, never the stale display horizon.
@@ -178,24 +222,26 @@ for(const event of ['pointerdown','keydown']) window.addEventListener(event,audi
 $('sound').onclick=()=>{
   const on=audio.toggle();
   $('sound').setAttribute('aria-pressed',on);
-  $('sound').setAttribute('aria-label',on?'关闭声音':'开启声音');
+  $('sound').classList.toggle('muted',!on);
+  $('sound').textContent=on?'声音 开':'声音 关';
+};
+$('net').onclick=()=>{
+  $('stats').hidden=!$('stats').hidden;
+  updateStats();
 };
 $('create').onclick=()=>join('');
-$('openJoin').onclick=()=>{screen('join');$('code').focus();};
+$('openJoin').onclick=()=>showJoin();
 $('back').onclick=()=>screen('home');
-$('join').onsubmit=e=>{e.preventDefault();join($('code').value);};
+$('join').onsubmit=e=>{e.preventDefault();if(validCode($('code').value)) join($('code').value);};
+$('swap').onclick=()=>send({type:'swap'});
 $('ready').onclick=$('retry').onclick=()=>send({type:'ready',value:!state.ready[me]});
-$('help').onclick=()=>$('guide').showModal();
-$('understood').onclick=()=>$('guide').close();
-$('copy').onclick=async()=>{
-  const url=location.origin+'/race/?roomId='+code;
-  try{await navigator.clipboard.writeText(url);status('邀请链接已复制');}
-  catch{$('link').hidden=false;$('link').value=url;$('link').select();}
-};
-$('leave').onclick=()=>state?.world?$('confirm').showModal():exit();
-$('stay').onclick=()=>$('confirm').close();
-$('exit').onclick=()=>{$('confirm').close();exit();};
-$('return').onclick=$('quit').onclick=exit;
+$('help').onclick=()=>$('raceGuide').showModal();
+$('understood').onclick=()=>$('raceGuide').close();
+$('copy').onclick=()=>copyInvite(code,url=>{
+  $('link').hidden=false;$('link').value=url;$('link').select();
+});
+bindExitPrompt(exit);
+$('leave').onclick=$('return').onclick=$('quit').onclick=exit;
 $('recover').onclick=connect;
 
 function write(id,value) {if($(id).textContent!==value) $(id).textContent=value;}
@@ -238,16 +284,11 @@ function frame() {
   requestAnimationFrame(frame);
   if(!view||document.hidden)return;
   const phase=state?.phase,live=phase==='running',count=phase==='countdown';
-  if(!dirty && !live && !count) return;
+  if(!live && !count) return;
   const stamp=now(),elapsed=lastFrame?stamp-lastFrame:0;
   const dt=Math.min(.1,elapsed/1000);
-  if((live||count) && elapsed && gl && !switched) adjustQuality(budget.sample(elapsed));
-  lastFrame=stamp;dirty=false;
-  if(!live && !count){
-    const p=project(intro,0,0,[],true);
-    view.render(p,dt);
-    return;
-  }
+  if(elapsed && gl && !switched) adjustQuality(budget.sample(elapsed));
+  lastFrame=stamp;
   const w=state.world;
   const countdown=Math.max(0,-clock.time(now(),state.begin));
   $('count').hidden=!count;
@@ -262,7 +303,6 @@ function frame() {
   const lap=String(Math.floor(p.total/p.race.lap)||0);
   if(game.dataset.lap!==lap) game.dataset.lap=lap;
 }
-window.addEventListener('resize',()=>dirty=true);
 const forced=params.get('view');
 const gl=forced!=='light'&&game.getContext('webgl2',{antialias:false,powerPreference:'high-performance'});
 let lightweight,switched=false;
@@ -282,10 +322,9 @@ function adjustQuality(tier){
     layer.className='economy';
     layer.setAttribute('aria-hidden','true');
     const old=view;
-    view=module.economy(layer,()=>dirty=true);
+    view=module.economy(layer);
     game.after(layer);
     game.dataset.quality='economy';
-    dirty=true;
     old.ready.then(()=>{
       old.dispose();
       game.width=game.height=1;
@@ -295,16 +334,16 @@ function adjustQuality(tier){
 if(gl) {
   const [{createView},{race}]=await Promise.all([import('/v3/view/index.mjs'),import('./scene.mjs')]);
   game.dataset.quality='full';
-  view=createView(game,()=>dirty=true,{context:gl,race});
+  view=createView(game,undefined,{context:gl,race});
 }else{
   game.dataset.quality='economy';
-  view=(await import('./economy.mjs')).economy(game,()=>dirty=true);
+  view=(await import('./economy.mjs')).economy(game);
 }
 // Static HTML may have painted long before the module graph resolves.
 // Only now can a first click no longer be lost to the initial screen reset.
 screen('home');
 $('reload').hidden=true;
-$('create').textContent='邀请好友';
-for(const id of ['create','openJoin','help','sound']) $(id).disabled=false;
+for(const id of ['create','openJoin','help','sound','net']) $(id).disabled=false;
 requestAnimationFrame(frame);
-if(/^\d{6}$/.test(params.get('roomId'))) join(params.get('roomId'));
+const invitedCode=params.get('roomId')??params.get('room');
+if(validCode(invitedCode)) join(invitedCode);

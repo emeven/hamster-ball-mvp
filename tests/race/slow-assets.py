@@ -33,7 +33,7 @@ def check(browser, asset, host_slow):
         code = host.inner_text('#number')
         guest.goto(base + '?roomId=' + code + ('&view=light' if host_slow else ''))
         fast.click('#ready')
-        slow.wait_for_function("document.querySelector('#seats').textContent.includes('对手已准备')")
+        slow.wait_for_function("document.querySelector('#seats').textContent.includes('对手 · 已准备')")
         slow.wait_for_function('!!window.releaseAsset')
         slow.wait_for_selector('#game[data-mall=a3e]' if host_slow else '#game[data-level=r3]')
         print(asset, 'host slow' if host_slow else 'guest slow', fast.inner_text('#ready'),
@@ -52,9 +52,9 @@ def check(browser, asset, host_slow):
         assert slow.get_attribute('body', 'data-screen') == 'running'
         assert slow.get_attribute('#game', 'data-player') == ('0' if host_slow else '1')
         assert slow.inner_text('#number') == code
-        fast.click('#leave')
-        fast.click('#exit')
-        slow.wait_for_selector('#invitation:visible')
+        fast.click('#exitRun')
+        fast.click('#confirmExit')
+        slow.wait_for_selector('#invite:visible')
         assert not errors, errors
         print('R3 + art restored in play, peer exit OK')
     finally:

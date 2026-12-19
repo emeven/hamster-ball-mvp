@@ -53,7 +53,7 @@ export async function installAssets(scene,ball,mice,disposed){
       if(disposed()) return release(gltf.scene);
       const next=actor(gltf,i);
       const old=mice[i];
-      ball.remove(old.body);
+      old.body.removeFromParent();
       old.body.traverse(m=>m.geometry?.dispose());
       mice[i]=next;
       ball.add(next.body);

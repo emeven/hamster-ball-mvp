@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 import express from 'express';
 import {installReader} from './runner/diagnostics/reader.mjs';
 import {attachRunner} from './runner/index.mjs';
+import {attachRace} from './race/index.mjs';
 const app = express();
 const dir = path => fileURLToPath(new URL(path, import.meta.url));
 app.disable('x-powered-by');
@@ -21,8 +22,10 @@ for(const file of ['loaders/GLTFLoader.js','utils/BufferGeometryUtils.js']) {
 }
 app.use('/v3/shared', express.static(dir('../../../packages/shared/src/runner/')));
 app.use('/v3', express.static(dir('../../client/src/runner/')));
+app.use('/race/assets/ui-004',express.static(dir('../../client/public/assets/ui-004/')));
+app.use('/race',express.static(dir('../../client/src/race/')));
 const server = http.createServer(app);
-attachRunner(server);
+attachRace(server,attachRunner(null));
 server.listen(Number(process.env.RUNNER_PORT || 2568), () => {
   console.log('Squeak Out → http://localhost:' + server.address().port + '/v3/');
 });

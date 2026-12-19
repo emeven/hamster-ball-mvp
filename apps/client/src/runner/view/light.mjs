@@ -12,7 +12,7 @@ export function lightView(canvas) {
   const cell={seed:0,magnet:1,double:2,shield:3,mystery:4,bomb:5,open:6};
   const boxes=new Set(pickups.items.filter(o=>o.type==='mystery').map(o=>o.id));
   function item(type,x,y,size) {
-    if(!sheet.naturalWidth) return false;
+    if(cell[type]==null || !sheet.naturalWidth) return false;
     c.drawImage(sheet,cell[type]*192,0,192,192,x-size/2,y-size/2,size,size);
     return true;
   }
@@ -69,7 +69,7 @@ export function lightView(canvas) {
     const ratio=fx?.ratio ?? gap/maxGap;
     if(ratio<=.5) oval(mid,h,road*2,h*(.04+.22*(1-ratio)),'#502d3977');
     const r=state.rewards;
-    const rows=getRows(mode).filter(row=>(r ? row.start-.375-s<=15.84*(row.at-row.readAt)/1000 :
+    const rows=(state.race?.rows??getRows(mode)).filter(row=>(r ? row.start-.375-s<=15.84*(row.at-row.readAt)/1000 :
       s>=distanceAt(row.readAt)) && row.end>=s-.375).map(row=>({...row,lanes:row.lanes.map(
         (k,i)=>r?.broken[row.id+':'+i]!=null?null:k)}));
     for(const row of [...rows].reverse()){
@@ -85,12 +85,12 @@ export function lightView(canvas) {
         c.fillText(k==='bar'?'↓':k==='wall'?'×':'↑',left+a*.52,b-a*(up-high*.5));
       }
     }
-    if(r) for(const list of [pickups.seeds,pickups.items]) for(const o of list){
+    if(r) for(const list of [state.race?.seeds??pickups.seeds,state.pads??pickups.items]) for(const o of list){
       const d=o.s-s;
       if(d>36) break;
       if(d<-.375 || r.taken.includes(o.id)) continue;
       const n=Number(o.id.slice(1))-1;
-      if(!o.type && r.collected[n>>>5]&(1<<(n&31))) continue;
+      if(!o.type && !o.next && r.collected[n>>>5]&(1<<(n&31))) continue;
       const a=scale(d),pull=!o.type && r.item==='magnet'?Math.max(0,Math.min(1,1-d/3)):0;
       const cx=mid+a*(1.25*(o.lane-1)*(1-pull)+x*pull);
       const cy=floor(d)-a*((o.height??.75)*(1-pull)+(y+.42)*pull);
@@ -100,7 +100,24 @@ export function lightView(canvas) {
         oval(cx,cy,a*.31,a*.31,mint,cream);
         c.fillStyle=cream;c.textAlign='center';c.textBaseline='middle';
         c.font='bold '+Math.max(10,a*.3)+'px sans-serif';
-        c.fillText(({magnet:'磁',shield:'盾',double:'×2',mystery:'?'})[o.type],cx,cy);
+        c.fillText(({magnet:'磁',shield:'盾',double:'×2',mystery:'?',ram:'撞',lightning:'电',banana:'蕉',chili:'辣'})[o.type],cx,cy);
+      }
+    }
+    if(state.other) {
+      const peer=state.other,d=peer.s-s;
+      if(d>=-.1 && d<36 && (d>.7 || Math.abs(x-peer.x)>.75)) {
+        const a=scale(d),cx=mid+peer.x*a,cy=floor(d)-a*(peer.y+peer.height/.85*.5);
+        c.save();
+        c.translate(cx,cy);
+        c.scale(a/100,a*peer.height/85);
+        oval(0,0,49,49,'#ffcf7766',peer.loot.item==='shield'?mint:cream);
+        mouse(0,state.i? '#ec9c38':cream,t*.024);
+        c.restore();
+      }
+      for(const hazard of state.hazards) {
+        if(hazard.s==null || hazard.s<s || hazard.s-s>36) continue;
+        const a=scale(hazard.s-s), cx=mid+a*(hazard.lane-1)*1.25;
+        oval(cx,floor(hazard.s-s)-a*.08,.35*a,.1*a,'#ffcd37',red);
       }
     }
     const sidePanel=panel && panel.right<w*.66;
@@ -114,8 +131,8 @@ export function lightView(canvas) {
     c.translate(ballX,ballY);
     c.scale(size/100,size*squash/100);
     oval(0,0,49,49,'#90e4f475',cream);
-    mouse(-18,'#ec9c38',t*.024);
-    mouse(18,cream,t*.024+2);
+    if(state.i!==1) mouse(state.race?0:-18,'#ec9c38',t*.024);
+    if(state.i!==0) mouse(state.race?0:18,cream,t*.024+2);
     oval(-17,-32,10,4,'#ffffffde');
     if(hp<5) {
       c.strokeStyle=cream;c.lineWidth=1.5;
@@ -131,13 +148,14 @@ export function lightView(canvas) {
       if(fx.burst) ring(.56,fx.age<4000?'#ffd551':'#fff4ce');
       if(r?.item==='shield') ring(.52,'#53ffea');
       else if(fx.t-fx.brokenAt<240) ring(.52+(fx.t-fx.brokenAt)/1000,'#a0fffd');
-      if(fx.opened && boxes.has(fx.opened.object)) {
+      if(fx.opened && (fx.opened.box??boxes.has(fx.opened.object))) {
         const age=fx.t-fx.opened.at, unit=Math.min(w*.13,h*.12);
         const bx=x>0?w*.16:w*.84,by=h*.65;
         item(age<80?'mystery':'open',bx,by,unit*(age<80?1:2));
         if(age>=80) item(fx.opened.result,bx+unit*.45,by-unit*Math.min(1.3,age/230),unit);
       }
     }
+    if(state.intro)return;
     rows.slice(0,3).forEach((row,i)=>{
       row.lanes.forEach((k,l)=>{
         const px=(r?previewBox.left:10)+l*27,py=(r?previewBox.top:86)+(Math.min(3,rows.length)-1-i)*25;

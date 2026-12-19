@@ -114,6 +114,8 @@ function note(a,b,level,length,type='sine',delay=0) {
   osc.stop(t+length+.01);
 }
 function cue(key,warn) {
+  if(key==='approach') return note(195,480,.105,.24,'triangle');
+  if(key==='danger') return [0,.15].forEach(d=>note(880,530,.15,.12,'triangle',d));
   const seed=key.startsWith('seed-'), combo=key.startsWith('combo-');
   const level=seed?(warn ? .23 : .63):combo?(warn ? .48 : .82):key==='burst-warn'?1.45:1;
   if(play(key,level)) return;

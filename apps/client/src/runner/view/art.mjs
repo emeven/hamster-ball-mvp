@@ -137,7 +137,7 @@ export function createArt(files) {
   function open(ball,camera,e,t) {
     if(!box) return;
     const age=e?t-e.at:Infinity;
-    const show=age>=0 && age<820 && points.get(e?.object)?.type==='mystery';
+    const show=age>=0 && age<820 && (e?.box ?? (points.get(e?.object)?.type==='mystery'));
     box.node.visible=show;
     for(const result of results.values()) result.visible=false;
     if(!show) return;
@@ -181,7 +181,7 @@ export function createArt(files) {
     result.scale.setScalar(scale*.9*clamp(u*4));
   }
   function collect(ball,camera,r,fx) {
-    const e=fx.pickup, point=points.get(e?.object);
+    const e=fx.pickup, point=e?.point??points.get(e?.object);
     if(!pickup || !(pickup.node.visible=!!point && fx.t-e.at<320)) return;
     const {node}=pickup;
     node.position.set(r.item==='magnet' && !point.type?ball.position.x:pickups.laneCenters[point.lane],

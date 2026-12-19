@@ -150,7 +150,8 @@ function join(id) {
 }
 setInterval(()=>{
   if(closed || !socket) return;
-  if(now()-last>6500 && socket.readyState<2) connect();
+  // A cold TLS/WS handshake can take longer than a live heartbeat.
+  if(now()-last>(connected?6500:15000) && socket.readyState<2) connect();
   else send({type:'ping',time:now(),rtt});
 },1000);
 function gameTime(){
@@ -267,7 +268,13 @@ if(gl) {
 }else{
   view=(await import('/v3/view/light.mjs')).lightView(game);
 }
-screen('home');requestAnimationFrame(frame);
+// Static HTML may have painted long before the module graph resolves.
+// Only now can a first click no longer be lost to the initial screen reset.
+screen('home');
+$('reload').hidden=true;
+$('create').textContent='邀请好友';
+for(const id of ['create','openJoin','help','sound']) $(id).disabled=false;
+requestAnimationFrame(frame);
 function loaded() {
   ready=true;
   if(state?.phase==='lobby') room();

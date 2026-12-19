@@ -28,7 +28,20 @@ with sync_playwright() as pl:
  a,c=pages
  def progress(s):print(s,errors)
  try:
-  a.goto(base+'?view='+mode);a.click('#create')
+  if not live:
+   # Hold the shared pickups dependency after HTML paints.
+   a.add_init_script("""const read=Response.prototype.json;
+     Response.prototype.json=async function(...args){
+       if(this.url.endsWith('/pickups.json'))await new Promise(r=>window.releaseCourse=r);
+       return read.apply(this,args);
+     }""")
+   a.goto(base+'?view='+mode)
+   a.wait_for_function('!!window.releaseCourse')
+   assert a.is_disabled('#create') and a.is_disabled('#openJoin')
+   a.evaluate('releaseCourse()')
+  else:
+   a.goto(base+'?view='+mode)
+  a.click('#create')
   a.wait_for_selector('#number:visible')
   c.goto(base+'?roomId='+a.inner_text('#number')+'&view='+mode)
   for p in pages:

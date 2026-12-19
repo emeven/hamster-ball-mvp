@@ -108,6 +108,7 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
 
   let mall,districts,art;
   canvas.dataset.mall='loading';
+  if(race) canvas.dataset.level='base';
   const read=async path=>(await assets).loadAsset(path,()=>disposed);
   const library=import('./mall.mjs')
     .then(module=>module.loadMall(read,()=>disposed,plane,texture))
@@ -116,7 +117,8 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
       if(disposed) return next.dispose();
       mall=next;
       scene.add(mall.root);
-      fallback.visible=false;
+      // A3-E alone draws the co-op course. Keep the race layout until R3.
+      if(!race) fallback.visible=false;
       canvas.dataset.mall='a3e';
       invalidate();
       return mall.library;
@@ -147,7 +149,7 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
     }).catch(error=>console.warn('ART-004 部分资源不可用',error));
   const ready=Promise.all([cast,library,level,kit]);
 
-  function layout({mode,s}){
+  function layout({mode,s,rewards}){
     for (let i=0;i<sections.length;i++) sections[i].position.z=(s-6*i+114)%60-54;
     gate.position.z=s-getFinish(mode);
     gate.visible=!race;
@@ -157,7 +159,7 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
       if(row.end<s-.42) continue;
       for(let i=0;i<3;i++){
         const kind=row.lanes[i];
-        if(!kind) continue;
+        if(!kind || (race && rewards.broken[row.id+':'+i]!=null)) continue;
         if(!slots[count]){
           const mesh=prototypes[kind].clone();
           const contact=shadow();
@@ -212,11 +214,12 @@ export function createView(canvas,invalidate=()=>{},{context=null,lowPower=false
     const {x,y,s,t,hp,gap,maxGap,vx,pose,hitAt,landAt,crouchAt}=state;
     const r=state.rewards, r3=Boolean(r && districts);
     if(districts) districts.root.visible=r3;
-    if(mall) mall.root.visible=!r3;
+    if(race) fallback.visible=!r3;
+    if(mall) mall.root.visible=!r3 && !race;
     camera.far=r3?84:62;
     scene.fog.far=r3?86:54;
     if(r3) districts.update(state,won,compact);
-    else if(mall) mall.update(state,won,compact);
+    else if(mall && !race) mall.update(state,won,compact);
     else layout(state);
     const danger=clamp(1-(fx?.ratio ?? gap/maxGap));
     const shock=clamp(1-(t-hitAt)/260);

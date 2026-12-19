@@ -10,7 +10,7 @@ const $=id=>document.getElementById(id);
 const now=()=>performance.now();
 const game=$('game'), params=new URLSearchParams(location.search);
 const feedback=createFeedback(),intro=startRace();
-let ready=false,previous,view,socket,code='',token='',me=0,state,seq=0,pending=[],clock,rtt=0,last,
+let previous,view,socket,code='',token='',me=0,state,seq=0,pending=[],clock,rtt=0,last,
   retry,tries=0,closed=true,toastTimer,lastFrame=0,dirty=true,shownAt=0,order=0,near=false,
   cue=[],recent,connected=false;
 function status(message) {
@@ -69,8 +69,9 @@ function room() {
   $('roomTitle').textContent=pair?'两位选手已就位':'等待对手加入';
   $('seats').textContent='你是'+(me?'白鼠 · 右道':'金丝熊 · 左道')+(pair?'　对手'+(state.ready[1-me]?'已准备':'准备中'):'');
   $('ready').hidden=!pair;
-  $('ready').disabled=!ready;
-  $('ready').textContent=!ready?'正在加载赛道…':state.ready[me]?'取消准备':'准备出发';
+  // The course, controls and base renderer are installed before joining.
+  // A background model download must never block the other player's start.
+  $('ready').textContent=state.ready[me]?'取消准备':'准备出发';
 }
 function verdict() {
   const {players,result}=state.world;
@@ -275,11 +276,4 @@ $('reload').hidden=true;
 $('create').textContent='邀请好友';
 for(const id of ['create','openJoin','help','sound']) $(id).disabled=false;
 requestAnimationFrame(frame);
-function loaded() {
-  ready=true;
-  if(state?.phase==='lobby') room();
-}
-if(!gl) loaded();
-else view.ready.then(loaded);
-
 if(/^\d{6}$/.test(params.get('roomId'))) join(params.get('roomId'));

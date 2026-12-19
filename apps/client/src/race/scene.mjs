@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {LAP,laneX,windowRows,windowSeeds,clamp} from '/v3/shared/race/course.mjs';
+import {LAP,laneX,windowRows,windowSeeds,clamp,smooth} from '/v3/shared/race/course.mjs';
 import {itemBadge} from '/v3/view/rewards.mjs';
 
 function medal(type){
@@ -28,6 +28,35 @@ function medal(type){
   return sprite;
 }
 
+// A single draw for the same pickup positions while the district GLB is in flight.
+function baseSeeds(scene) {
+  const batch=new T.InstancedMesh(new T.SphereGeometry(1,10,8),
+    new T.MeshLambertMaterial({color:0xffae16,emissive:0x733400}),64);
+  batch.frustumCulled=false;
+  batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  scene.add(batch);
+  const matrix=new T.Matrix4();
+  return ({s,x,y,rewards:r},visible)=>{
+    batch.visible=visible;
+    if(!visible) return;
+    batch.count=0;
+    for(const o of windowSeeds){
+      const d=o.s-s;
+      if(d<-.375) continue;
+      if(d>40) break;
+      const i=Number(o.id.slice(1))-1;
+      if(!o.next && (r.collected[i>>>5] & (1<<(i&31)))) continue;
+      const pull=r.item==='magnet'?smooth(1-d/3):0;
+      const px=laneX(o.lane), h=o.height;
+      const size=h>1 ? .48+.52*clamp((d-.55)/1.5) : 1;
+      matrix.makeScale(.075*size,.14*size,.06*size);
+      matrix.setPosition(px+pull*(x-px),h+pull*(y+.42-h),-d);
+      batch.setMatrixAt(batch.count++,matrix);
+    }
+    batch.instanceMatrix.needsUpdate=true;
+  };
+}
+
 function setup(scene,shell,ball,mice) {
   const rival=new T.Group();
   const shadow=new T.Mesh(new T.CircleGeometry(.52,24).rotateX(-Math.PI/2),
@@ -35,9 +64,12 @@ function setup(scene,shell,ball,mice) {
   scene.add(rival,shadow);
   rival.add(shell);
   const pads=new Map();
+  const drawSeeds=baseSeeds(scene);
+  let installed=false;
   const point=new T.Vector3();
   function render(p,camera,districts,art) {
     const {other:q,t,s,intro}=p;
+    drawSeeds(p,!districts && !intro);
     const H=districts?.H??(()=>0),floor=H(s);
     const d=q.s-s;
     const same=Math.abs(q.x-p.x)<.77 && Math.abs(d)<.83;
@@ -64,6 +96,16 @@ function setup(scene,shell,ball,mice) {
       camera.rotation.set(-.59/camera.position.z,0,0);
       camera.fov=52;
       camera.updateProjectionMatrix();
+    }
+    if(art && !installed){
+      // Drop temporary badges once so visible pads can acquire their models.
+      for(const group of pads.values()) for(const obj of group) {
+        obj.removeFromParent();
+        obj.material.map.dispose();
+        obj.material.dispose();
+      }
+      pads.clear();
+      installed=true;
     }
     for(const group of pads.values()) for(const obj of group) obj.visible=false;
     function place(type,lane,at,y){

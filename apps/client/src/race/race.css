@@ -85,3 +85,4 @@ input{display:block;width:100%;color:#076f68;text-align:center;background:#fffef
   #safeHUD #seeds{transform-origin:left center}
   #summary{font-size:12px}
 }
+#reload{position:fixed;top:var(--top);left:3%;font-size:13px;z-index:6}

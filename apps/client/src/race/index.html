@@ -4,14 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>双球竞速 · 鼠鼠大逃亡</title>
+<script type="importmap">{"imports":{"@hamster/shared/src/runner/":"/v3/shared/","three":"/v3/three/three.module.min.js"}}</script>
+<link rel="preload" href="/v3/assets/level-004/pickups.json" as="fetch" crossorigin>
+<link rel="modulepreload" href="/v3/shared/sim/rewards.mjs">
+<link rel="modulepreload" href="./main.mjs">
 <link rel="stylesheet" href="/v3/hud.css">
 <link rel="stylesheet" href="./race.css">
-<script type="importmap">{"imports":{"@hamster/shared/src/runner/":"/v3/shared/","three":"/v3/three/three.module.min.js"}}</script>
 </head>
 <body data-screen="home">
 <canvas id="game" aria-label="木雕商场双球赛道"></canvas>
 <div id="vignette"></div>
-<div id="tools"><span id="latency"></span><button id="sound" aria-label="关闭声音" aria-pressed="true"></button><button id="leave" hidden>退出</button></div>
+<div id="tools"><span id="latency"></span><button id="sound" disabled aria-label="关闭声音" aria-pressed="true"></button><button id="leave" hidden>退出</button></div>
 <main id="home">
   <div class="title"><img src="/v3/art/ui-003/logo-d2.webp" alt="鼠鼠大逃亡">
     <h1>双球竞速</h1>
@@ -19,8 +22,8 @@
   </div>
   <nav>
     <p>一人一球，躲开购物车，留到最后就赢！</p>
-    <div class="pair"><button id="create" class="gold">邀请好友</button><button id="openJoin">加入房间</button></div>
-    <button id="help" class="text">怎么玩？</button>
+    <div class="pair"><button id="create" class="gold" disabled>加载中…</button><button id="openJoin" disabled>加入房间</button></div>
+    <button id="help" class="text" disabled>怎么玩？</button>
   </nav>
 </main>
 <section id="panel" hidden>
@@ -81,5 +84,13 @@
 <div id="count" hidden></div>
 </div>
 <div id="notice" role="status" hidden></div>
+<script>
+  // A failed dependency must not leave a disabled lobby with no way out.
+  setTimeout(()=>{
+    const retry=document.getElementById('reload');
+    if(document.getElementById('create').disabled) retry.hidden=false;
+  },15000);
+</script>
+<button id="reload" onclick="location.reload()" hidden>加载较慢，点此重试</button>
 <script type="module" src="./main.mjs"></script>
 </body></html>

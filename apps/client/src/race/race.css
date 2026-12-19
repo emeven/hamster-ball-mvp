@@ -86,3 +86,4 @@ input{display:block;width:100%;color:#076f68;text-align:center;background:#fffef
   #summary{font-size:12px}
 }
 #reload{position:fixed;top:var(--top);left:3%;font-size:13px;z-index:6}
+.economy{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}

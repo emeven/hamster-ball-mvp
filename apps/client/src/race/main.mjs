@@ -1,3 +1,4 @@
+import {frameBudget,raceClock} from './pacing.mjs';
 import {bind} from '/v3/input/index.mjs';
 import * as audio from '/v3/audio.mjs';
 import {createFeedback} from '/v3/feedback.mjs';
@@ -8,6 +9,7 @@ import {names,project,lane} from './present.mjs';
 
 const $=id=>document.getElementById(id);
 const now=()=>performance.now();
+const budget=frameBudget();
 const game=$('game'), params=new URLSearchParams(location.search);
 const feedback=createFeedback(),intro=startRace();
 let previous,view,socket,code='',token='',me=0,state,seq=0,pending=[],clock,rtt=0,last,
@@ -30,6 +32,7 @@ function screen(phase) {
   for(const id of ['join','room','result','pause']) $(id).hidden=id!==phase;
   if(phase!=='running') audio.silence();
   dirty=true;
+  lastFrame=0;budget.reset();
 }
 function pause(text) {
   screen('pause');
@@ -91,7 +94,7 @@ function receive(m) {
   last=now();
   if(m.type==='pong'){
     rtt=last-m.echo;
-    if(rtt<=800) clock=m.now-last+rtt/2;
+    clock.sync(m.now,last,m.echo);
     $('latency').textContent=Math.round(rtt)+' ms';
     return;
   }
@@ -107,7 +110,7 @@ function receive(m) {
     return;
   }
   if(m.type!=='state')return;
-  clock??=m.now-last;
+  clock.sync(m.now,last);
   const prev=state;
   if(!prev || m.epoch!==prev.epoch) reset();
   state={...m,world:m.world?expand(m.world):null,arrival:last};
@@ -134,7 +137,7 @@ function connect() {
   const old=socket;
   const ws=socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+PATH);
   old?.close();
-  last=now();connected=false;clock=null;state=null;
+  last=now();connected=false;clock=raceClock();state=null;
   pause('正在同步竞速房间…');
   ws.onopen=()=>{if(socket===ws) send({type:'join',code,token,version:protocol});};
   ws.onmessage=e=>{if(socket===ws)receive(JSON.parse(e.data));};
@@ -155,22 +158,18 @@ setInterval(()=>{
   if(now()-last>(connected?6500:15000) && socket.readyState<2) connect();
   else send({type:'ping',time:now(),rtt});
 },1000);
-function gameTime(){
-  const t=state.world.t;
-  // Bounded extrapolation, never run through a pause or a connection loss.
-  return Math.max(t,Math.min(t+580,Math.max(shownAt,now()+clock-state.zero)));
-}
 bind(game,action=>{
   if(state?.phase!=='running'||document.hidden)return false;
   // A congested GPU can keep received snapshots queued behind a long
   // frame. Bound visual extrapolation only. A fresh gesture must carry
   // the current synced input clock, never the stale display horizon.
-  const at=Math.max(shownAt,now()+clock-state.zero);
+  const at=Math.max(shownAt,clock.time(now(),state.zero));
   const e={action,role:['left','right'].includes(action)?'A':'B',seq:++seq,at};
   if(!send({type:'input',...e}))return false;
   pending.push(e);return true;
 });
 document.addEventListener('visibilitychange',()=>{
+  lastFrame=0;budget.reset();
   if(document.hidden) audio.silence();
   send({type:'focus',away:document.hidden});
   if(!document.hidden && socket && now()-last>5000) connect();
@@ -235,39 +234,71 @@ function hud(p,w,fx) {
   rewardHUD(p,fx);
   audio.mix({t:w.t,rewards:p.rewards},fx);
 }
-function frame(ts) {
+function frame() {
   requestAnimationFrame(frame);
   if(!view||document.hidden)return;
   const phase=state?.phase,live=phase==='running',count=phase==='countdown';
   if(!dirty && !live && !count) return;
-  const dt=Math.min(.1,(ts-lastFrame)/1000);
-  lastFrame=ts;dirty=false;
+  const stamp=now(),elapsed=lastFrame?stamp-lastFrame:0;
+  const dt=Math.min(.1,elapsed/1000);
+  if((live||count) && elapsed && gl && !switched) adjustQuality(budget.sample(elapsed));
+  lastFrame=stamp;dirty=false;
   if(!live && !count){
     const p=project(intro,0,0,[],true);
     view.render(p,dt);
     return;
   }
   const w=state.world;
-  const countdown=Math.max(0,state.begin-(now()+clock));
+  const countdown=Math.max(0,-clock.time(now(),state.begin));
   $('count').hidden=!count;
   if(count) write('count',String(Math.max(1,Math.ceil(countdown/1000))));
-  shownAt=live?gameTime():w.t;
+  shownAt=live?clock.display(stamp,state,shownAt,elapsed):w.t;
   const p=project(w,me,shownAt,pending,false,count?countdown:null,live?previous:null);
   previous=p;
   const fx=feedback.frame({...p,t:w.t},!live);
   view.render(p,dt,null,false,fx);
   if(live)hud(p,w,fx);else rewardHUD(p,fx);
-  game.dataset.player=String(me);
-  game.dataset.lap=String(Math.floor(p.total/p.race.lap)||0);
+  if(game.dataset.player!==String(me)) game.dataset.player=String(me);
+  const lap=String(Math.floor(p.total/p.race.lap)||0);
+  if(game.dataset.lap!==lap) game.dataset.lap=lap;
 }
 window.addEventListener('resize',()=>dirty=true);
 const forced=params.get('view');
-const gl=forced!=='light'&&game.getContext('webgl2',{antialias:!matchMedia('(pointer:coarse)').matches});
+const gl=forced!=='light'&&game.getContext('webgl2',{antialias:false,powerPreference:'high-performance'});
+let lightweight,switched=false;
+function adjustQuality(tier){
+  if(!tier || switched) return;
+  if(game.dataset.quality==='full'){
+    view.reduce();
+    game.dataset.quality='compact';
+    if(forced!=='3d') lightweight=import('./economy.mjs').catch(()=>null);
+  }
+  if(tier<2 || !lightweight) return;
+  switched=true;
+  lightweight.then(module=>{
+    if(!module) return;
+    // Keep the input target, pointer capture, room and game clock alive.
+    const layer=document.createElement('canvas');
+    layer.className='economy';
+    layer.setAttribute('aria-hidden','true');
+    const old=view;
+    view=module.economy(layer,()=>dirty=true);
+    game.after(layer);
+    game.dataset.quality='economy';
+    dirty=true;
+    old.ready.then(()=>{
+      old.dispose();
+      game.width=game.height=1;
+    });
+  });
+}
 if(gl) {
   const [{createView},{race}]=await Promise.all([import('/v3/view/index.mjs'),import('./scene.mjs')]);
+  game.dataset.quality='full';
   view=createView(game,()=>dirty=true,{context:gl,race});
 }else{
-  view=(await import('/v3/view/light.mjs')).lightView(game);
+  game.dataset.quality='economy';
+  view=(await import('./economy.mjs')).economy(game,()=>dirty=true);
 }
 // Static HTML may have painted long before the module graph resolves.
 // Only now can a first click no longer be lost to the initial screen reset.

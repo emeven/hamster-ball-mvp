@@ -1,3 +1,4 @@
+import {progress} from './pacing.mjs';
 import {drive} from '/v3/shared/race/sim.mjs';
 import {LAP,laneAt,lapAt,local,key,items,itemAt,windowRows,windowSeeds} from '/v3/shared/race/course.mjs';
 
@@ -19,7 +20,7 @@ export function project(world,i,at,inputs,intro=false,countdownMs,previous) {
       // velocity. Smooth only the other seat's unpredicted steering edges.
       const dt=Math.max(0,at-previous.t)/1000;
       const peer=p.i!==i;
-      next.s=Math.max(next.s,previous.total+(peer?previous.delta:0));
+      next.s=progress(next.s,previous.total+(peer?previous.delta:0),next.speed,dt);
       if(peer) {
         const dx=next.x-previous.other.x;
         next.x=previous.other.x+Math.sign(dx)*Math.min(Math.abs(dx),dt*10);

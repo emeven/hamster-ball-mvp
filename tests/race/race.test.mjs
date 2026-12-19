@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {raceClock,frameBudget,progress} from '../../apps/client/src/race/pacing.mjs';
 import {items,rows,seeds,itemAt,catchUp,rules as R,LAP,local} from '../../packages/shared/src/runner/race/course.mjs';
 import {startRace,tick,warned,drive,pace} from '../../packages/shared/src/runner/race/sim.mjs';
 import {distanceAt,speedAt} from '../../packages/shared/src/runner/levels/index.mjs';
@@ -179,4 +180,58 @@ test('room isolation, reverse packet order, disconnect freeze and clean retry',(
   assert.equal(fresh.t,0);
   assert.deepEqual(fresh.claims,{});
   assert(fresh.players.every(p=>p.hp===5&&p.loot.energy===0&&local(p.s)===0));
+});
+
+test('race pacing keeps live input time and absorbs asymmetric latency spikes',()=>{
+  const clock=raceClock();
+  clock.sync(2000,1000);
+  clock.sync(2000,1020,980);  // 40 ms round trip, server offset 1000.
+  clock.sync(3000,2360,1980); // A later downlink spike must not undo it.
+  assert.equal(clock.time(2400,1000),2400);
+  const state={world:{t:2140},now:3300,zero:1000};
+  assert.equal(clock.display(2400,state,2384,16),2400);
+  // A better sample revises the estimate. Neither a full stop nor a skip.
+  clock.sync(3380,2420,2400);
+  assert.equal(clock.time(2420,1000),2390);
+  assert.equal(clock.display(2420,state,2400,20),2418);
+  assert.equal(clock.display(4000,state,2418,1580),2720);
+  assert.equal(clock.time(4000,1000),3970);
+  clock.sync(9999,5000,4050);
+  assert.equal(clock.time(5000,1000),4970);
+});
+
+test('a real input buffer plus slow transit does not cause 20 Hz stalls',()=>{
+  const clock=raceClock();
+  clock.sync(1000,1250,750);
+  let shown=2000;
+  for(let now=2016;now<=3016;now+=16){
+    const server=Math.floor((now-250)/50)*50;
+    const state={now:server,zero:0,world:{t:server-400}};
+    const next=clock.display(now,state,shown,16);
+    assert.equal(next-shown,16);
+    shown=next;
+  }
+  assert.equal(clock.display(9000,{now:3000,zero:0,world:{t:2600}},shown,6000),3350);
+});
+
+test('presentation corrects forward travel without freezing after a late hit',()=>{
+  assert.equal(progress(25.16,25,8,.02),25.16);
+  assert.ok(progress(24.5,25,5,.02)>25);
+  assert.ok(progress(26,25,10,.02)<25.3);
+  assert.equal(progress(28,25,10,.3),28);
+  let last=25;
+  for(let i=1;i<=20;i++)last=progress(24.5+.1*i,last,5,.02);
+  assert.equal(last,26.5);
+});
+
+test('sustained slow frames reduce detail, isolated stalls and pause gaps do not',()=>{
+  const meter=frameBudget();
+  for(let i=0;i<40;i++)assert.equal(meter.sample(i%10?16:500),0);
+  for(let i=0;i<4;i++)assert.equal(meter.sample(100),0);
+  meter.reset();
+  for(let i=0;i<20;i++)assert.equal(meter.sample(44),i===19?1:0);
+  for(let i=0;i<40;i++)assert.equal(meter.sample(39),1);
+  for(let i=0;i<5;i++)assert.equal(meter.sample(80),i===4?2:1);
+  meter.reset();
+  assert.equal(meter.sample(16),2);
 });

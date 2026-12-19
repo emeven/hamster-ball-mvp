@@ -108,8 +108,10 @@ nav button:nth-child(n+3){border-top:1px solid #fff6}
 #seats small{margin-top:.2em}
 .actions{width:min(60vw,87dvh);gap:min(3.7vw,6.5dvh);bottom:max(3dvh,var(--safe));justify-content:center}
 .actions button,#swap{height:min(10dvh,86px);min-height:44px;flex:none;width:50%;padding:0;line-height:1.15}
-#swap,#swap:disabled{width:43%;background:transparent url(art/ui-003/controls/teal.svg) center/100% 100% no-repeat;box-shadow:none;border:none;gap:.28em}
-#swap:disabled{background-image:url(art/ui-003/controls/locked.svg);flex-wrap:wrap;align-content:center;row-gap:0}
+/* Inset fills keep text readable during cold image requests. They sit
+   inside the opaque parts of the final SVGs, clear of the cut edges. */
+#swap,#swap:disabled{width:43%;background:url(art/ui-003/controls/teal.svg) center/100% 100% no-repeat,linear-gradient(#008477,#006861) center/85% 72% no-repeat;box-shadow:none;border:none;gap:.28em}
+#swap:disabled{background-image:url(art/ui-003/controls/locked.svg),linear-gradient(#706e6d,#534d4b);flex-wrap:wrap;align-content:center;row-gap:0}
 #swap small{width:100%;font-size:.56em}
 #swap{--icon:url(art/ui-003/icons/swap.svg)}
 #swap:disabled{--icon:url(art/ui-003/icons/lock.svg)}
@@ -122,12 +124,12 @@ nav button:nth-child(n+3){border-top:1px solid #fff6}
 #net{--icon:url(art/ui-003/icons/signal.svg)}
 #net.poor,#count.unstable{--icon:url(art/ui-003/icons/weak.svg)}
 #leave,.tools button{min-height:44px;min-width:44px}
-#home .gold,#panel .gold{mask:none;box-shadow:none;border:solid transparent;border-width:0 clamp(20px,3.5vw,36px);border-image:url(art/ui-003/controls/ticket-gold.svg) 0 36 fill stretch;background:none;border-radius:0;padding-inline:0;min-height:44px;filter:drop-shadow(0 5px 6px #3416054a)}
-#panel .gold.cancel{border-image-source:url(art/ui-003/controls/ticket-cream.svg)}
+#home .gold,#panel .gold{mask:none;box-shadow:none;border:solid transparent;border-width:0 clamp(20px,3.5vw,36px);border-image:url(art/ui-003/controls/ticket-gold.svg) 0 36 fill stretch;background:linear-gradient(#ffe895,#ffbd36) center/100% 86% no-repeat padding-box;border-radius:0;padding-inline:0;min-height:44px;filter:drop-shadow(0 5px 6px #3416054a)}
+#panel .gold.cancel{border-image-source:url(art/ui-003/controls/ticket-cream.svg);background-image:linear-gradient(#fffefd,#ffdfac)}
 .gold:before{content:none}
 #swap:before,#create:before,#copy:before,#leave:before,.tools button:before,#count.unstable:before{content:"";display:inline-block;vertical-align:-.16em;position:static;border:0;background:currentColor;mask:var(--icon) center/contain no-repeat;width:1.12em;height:1.12em}
 .tools button:before,#leave:before,#count.unstable:before{margin-right:.35em}
-#panel .paper{background:transparent url(art/ui-003/textures/receipt.svg) center/100% 100% no-repeat;border:0;box-shadow:none;filter:drop-shadow(0 12px 16px #210e0652);max-height:calc(100dvh - 82px);overflow:auto}
+#panel .paper{background:url(art/ui-003/textures/receipt.svg) center/100% 100% no-repeat,linear-gradient(#fffef6,#ffe9bc) center/97% 94% no-repeat;border:0;box-shadow:none;filter:drop-shadow(0 12px 16px #210e0652);max-height:calc(100dvh - 82px);overflow:auto}
 .paper:after{display:none}
 #number{font:900 clamp(32px,5.9dvh,48px)/1.35 monospace;letter-spacing:.06em}
 #number span{margin-left:.35em}
@@ -172,7 +174,7 @@ body.mall-win[data-screen=won] #shade{visibility:hidden}
 .playing header{justify-content:flex-end}
 /* Remote run only. Use the existing wood board and the safe gold action. */
 #exitRun{--icon:url(art/ui-003/icons/back.svg)}
-#exitPrompt{width:min(450px,94vw);max-height:94dvh;padding:24px;border:0;background:transparent url(art/ui-003/textures/board.svg) center/100% 100% no-repeat;color:var(--coffee);text-align:center}
+#exitPrompt{width:min(450px,94vw);max-height:94dvh;padding:24px;border:0;background:url(art/ui-003/textures/board.svg) center/100% 100% no-repeat,linear-gradient(#ffdda5,#f6bb7c) center/92% 86% no-repeat;color:var(--coffee);text-align:center}
 #exitPrompt::backdrop{background:#26170859}
 #exitTitle{font-size:clamp(20px,4vw,28px)}
 #exitNote{margin:12px auto;color:var(--coffee);max-width:24em}

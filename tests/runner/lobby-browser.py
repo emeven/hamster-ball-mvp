@@ -7,6 +7,7 @@ out=Path(os.getenv('RUNNER_OUT','/tmp/lobby'))
 out.mkdir(exist_ok=True,parents=True)
 url=os.getenv('RUNNER_URL','http://127.0.0.1:2568/v3/')+'?view=light&diag=off'
 race='/race/' in url
+missing_art=os.getenv('LOBBY_NO_ART')=='1'
 live=url.startswith('https:')
 proxy=os.getenv('HTTPS_PROXY') if live else None
 with sync_playwright() as pw:
@@ -18,6 +19,8 @@ with sync_playwright() as pw:
         p=b.new_page(viewport={'width':w,'height':h},has_touch=w<500,is_mobile=w<500,ignore_https_errors=live)
         p.on('pageerror',lambda e:errors.append(str(e)))
         p.set_default_timeout(60000 if live else 12000)
+        if missing_art:
+            p.route('**/art/ui-003/{controls,textures}/*.svg',lambda route:route.abort())
         p.goto(entry+('&'+key+'='+room if room else ''))
         return p
 
@@ -28,6 +31,9 @@ with sync_playwright() as pw:
     a.screenshot(path=out/'desktop-home.png')
     a.click('#create')
     a.wait_for_selector('#number:visible')
+    if missing_art:
+        assert a.locator('#receipt,#copy').evaluate_all(
+            "nodes=>nodes.length===2 && nodes.every(el=>getComputedStyle(el).backgroundImage.includes('gradient'))")
     a.screenshot(path=out/'desktop-waiting.png')
     code=a.inner_text('#number')
     if race and not live:
@@ -46,6 +52,8 @@ with sync_playwright() as pw:
     m.press('#code','Backspace')
     assert m.is_disabled('#enter')
     m.fill('#code',code)
+    if missing_art:
+        assert m.locator('#join').evaluate("el=>getComputedStyle(el).backgroundImage.includes('gradient')")
     m.screenshot(path=out/'mobile-entry.png')
     m.click('#enter')
     if race:
@@ -58,7 +66,11 @@ with sync_playwright() as pw:
         m.tap('#ready')
         a.wait_for_selector('#swap:enabled')
     a.click('#ready')
+    a.wait_for_selector('#ready.cancel')
     m.wait_for_selector('#swap:disabled')
+    if missing_art:
+        assert a.locator('#ready.cancel,#swap:disabled').evaluate_all(
+            "nodes=>nodes.length===2 && nodes.every(el=>getComputedStyle(el).backgroundImage.includes('gradient'))")
     for p,name in [(a,'desktop'),(m,'mobile')]:
         p.wait_for_function("!document.querySelector('#seats').getAnimations().length")
         p.screenshot(path=out/(name+'-ready.png'))

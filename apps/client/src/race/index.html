@@ -8,57 +8,67 @@
 <link rel="preload" href="/v3/assets/level-004/pickups.json" as="fetch" crossorigin>
 <link rel="modulepreload" href="/v3/shared/sim/rewards.mjs">
 <link rel="modulepreload" href="./main.mjs">
+<link rel="stylesheet" href="/v3/style.css">
+<link rel="stylesheet" href="/v3/lobby.css">
 <link rel="stylesheet" href="/v3/hud.css">
 <link rel="stylesheet" href="./race.css">
+<link rel="preload" href="/v3/art/ui-003/textures/board.svg" as="image">
+<link rel="preload" href="/v3/art/ui-003/controls/gold.svg" as="image">
+<link rel="preload" href="/v3/art/ui-003/controls/cream.svg" as="image">
 </head>
 <body data-screen="home">
 <canvas id="game" aria-label="木雕商场双球赛道"></canvas>
-<div id="vignette"></div>
-<div id="tools"><span id="latency"></span><button id="sound" disabled aria-label="关闭声音" aria-pressed="true"></button><button id="leave" hidden>退出</button></div>
-<main id="home">
-  <div class="title"><img src="/v3/art/ui-003/logo-d2.webp" alt="鼠鼠大逃亡">
-    <h1>双球竞速</h1>
-    <div class="ribbon">双人无尽赛</div>
-  </div>
-  <nav>
-    <p>一人一球，躲开购物车，留到最后就赢！</p>
-    <div class="pair"><button id="create" class="gold" disabled>加载中…</button><button id="openJoin" disabled>加入房间</button></div>
-    <button id="help" class="text" disabled>怎么玩？</button>
-  </nav>
-</main>
-<section id="panel" hidden>
-  <form id="join" hidden>
-    <h2>加入竞速房间</h2>
-    <label for="code">输入 6 位房间号，空号自动建房</label>
-    <input id="code" maxlength="6" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" required>
-    <div class="pair"><button type="button" id="back">返回</button><button class="gold">加入</button></div>
-  </form>
-  <div id="room" hidden>
-    <h2 id="roomTitle"></h2>
-    <div id="invitation"><small>竞速房间号</small><b id="number"></b><button id="copy" class="gold">复制邀请链接</button>
-    <input id="link" aria-label="邀请链接" readonly hidden></div>
-    <div id="seats"></div>
-    <p id="instructions">方向键 / WASD 或滑动屏幕<br>左右换道 · 上跳 · 下蹲 · 空中快落</p>
-    <button class="gold" id="ready" hidden>准备出发</button>
-  </div>
-  <div id="result" hidden>
+<div id="shade"><div id="mall"></div></div>
+<header>
+<div class="tools"><button id="sound" disabled aria-pressed="true" aria-label="切换声音">声音 开</button><button id="net" disabled aria-label="网络指标" aria-controls="stats"><span id="latency">信号</span></button><button id="exitRun" type="button" aria-label="退出本局" hidden>退出</button></div></header>
+<dialog id="exitPrompt" aria-labelledby="exitTitle" aria-describedby="exitNote">
+<h2 id="exitTitle">确定退出本局？</h2>
+<p id="exitNote">对局仍在继续。确认退出后，本局结束，对手将回到原房间等待。</p>
+<button type="button" class="gold" id="stay" autofocus>继续游戏</button><button type="button" id="confirmExit">确认退出</button>
+</dialog>
+<aside id="stats" hidden></aside>
+<div id="panel">
+<section id="home">
+<h1 aria-label="Squeak Out! 鼠鼠大逃亡"></h1>
+<nav>
+<div class="ribbon">双球竞速</div>
+<button class="gold" id="create" disabled>邀请好友一起玩</button>
+<button id="openJoin" disabled>加入房间</button>
+<button id="help" disabled>怎么玩？</button>
+</nav></section>
+<form id="join" class="paper" hidden>
+<h2>加入房间</h2><label for="code">输入 6 位房间号，空号自动建房</label>
+<div class="digits"><input id="code" aria-label="房间号" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" required maxlength="6"><div aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div></div>
+<div id="joinError" role="alert"></div>
+<button id="enter" class="gold" disabled>加入房间</button><button type="button" id="back">返回首页</button>
+</form>
+<section id="room" hidden>
+<div class="paper" id="receipt">
+<div id="chapter">双球竞速　1/2</div><h2 id="title">等待好友加入…</h2>
+<div id="invite">房间号<strong id="number"></strong>
+<button class="gold" id="copy"><span id="share">复制邀请链接</span></button>
+<input id="link" aria-label="邀请链接" readonly hidden></div>
+</div>
+<div id="seats"><div></div><div></div></div>
+<div class="actions"><button id="swap">⇄ 交换角色</button><button id="ready" class="gold">准备出发</button></div>
+<button id="leave">退出房间</button>
+</section>
+  <div class="card" id="result" hidden>
     <div class="ribbon">双球竞速</div><h2 id="verdict"></h2><p id="reason"></p>
     <div id="summary"></div>
     <button id="retry" class="gold">再来一局</button><button id="return">退出房间</button>
   </div>
-  <div id="pause" hidden><h2 id="pauseTitle"></h2><p id="pauseText"></p>
+  <div class="card" id="pause" hidden><h2 id="pauseTitle"></h2><p id="pauseText"></p>
     <button id="recover" class="gold">重新连接</button><button id="quit">退出房间</button></div>
-</section>
-<dialog id="guide">
-  <h2>活到最后就赢</h2>
+</div>
+<dialog class="card" id="raceGuide" aria-labelledby="guideTitle">
+  <h2 id="guideTitle">一人一球，活到最后就赢</h2>
   <p>方向键、WASD 或滑动屏幕。左右换道，上跳下蹲，空中向下快速落地。预告从下往上看，× 需要换道。</p>
   <p>撞障碍会减速、掉耐久。5 颗心耗尽或被购物车追上就淘汰。瓜子各吃各的，连收加分，能量满后无敌冲刺 5 秒。</p>
   <p>道具抢到就用。磁铁吸瓜子，护盾挡一次，辣椒加速，礼盒随机开出一种效果。并排时攻击道具变增益。</p>
   <p>领先留香蕉皮，落后放闪电。收到预警就换道，也可以跳过香蕉皮、下蹲躲闪电。平时可穿过对手，冲撞生效时要错开。</p>
   <button class="gold" id="understood">知道了</button>
 </dialog>
-<dialog id="confirm"><h2>退出竞速？</h2><p>本局将结束，对手回到房间等待。</p>
-  <div class="pair"><button id="stay" class="gold" autofocus>继续</button><button id="exit">确认退出</button></div></dialog>
 <div id="hud" hidden>
 <div id="chase" aria-hidden="true"><img id="basket" src="./assets/ui-004/hud/cart-r3.webp" alt=""></div>
 <div id="streaks" aria-hidden="true" hidden></div>
@@ -81,7 +91,7 @@
 </div>
 <div id="rival"><b id="order"></b><span id="relative"></span></div>
 <div id="pace"></div><div id="danger" hidden></div>
-<div id="count" hidden></div>
+<div id="count" role="status" hidden></div><div id="go" aria-hidden="true">出发！</div>
 </div>
 <div id="notice" role="status" hidden></div>
 <script>

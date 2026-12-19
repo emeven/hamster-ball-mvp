@@ -1,3 +1,4 @@
+import {bindRoomCode,showNumber,showSeats,showLock,showGo,bindExitPrompt,copyInvite} from './lobby.mjs';
 import {createFeedback} from './feedback.mjs';
 import {resetHUD,rewardHUD} from './reward-hud.mjs';
 import {protection} from './protection.mjs';
@@ -87,8 +88,7 @@ function change(next) {
   }
   $('hud').classList.toggle('weak',!!next.weak);
   if (info?.phase==='countdown' && next.phase==='running') {
-    $('go').getAnimations().forEach(a=>a.cancel());
-    $('go').animate([{opacity:1,scale:'.7'},{opacity:1,scale:'1.1',offset:.3},{opacity:0,scale:'1.2'}],520);
+    showGo();
   }
   info = next;
   dirty = true;
@@ -112,10 +112,7 @@ function change(next) {
   $('notice').hidden = true;
   $('role').textContent = role+' · '+seatName[role];
   $('chapter').textContent = routes[mode]+'　/　'+(next.gap===2.16?'对照组':'双人联机');
-  $('number').textContent = code?.slice(0,3) ?? '';
-  const suffix=document.createElement('span');
-  suffix.textContent=code?.slice(3) ?? '';
-  $('number').append(suffix);
+  showNumber(code??'');
   $('title').textContent = ({connecting:'正在连接…',error:'连接失败',won:'一起逃出来了！',
     lost:'差一点就逃掉了',waiting:players<2?'等好友加入':'搭档已到齐'})[phase];
   const state = done ? client.frame() : null;
@@ -129,28 +126,16 @@ function change(next) {
     $('title').textContent = '等待好友加入…';
   }
   if (screen==='ready') {
-    [...$('seats').children].forEach((el,i)=>{
-      const me = role===['A','B'][i], ok = me?ready:otherReady;
-      el.classList.toggle('ok',ok);
-      const label=document.createElement('b');
-      label.textContent=(me?'你':'队友')+' · '+(ok?'已准备':'未准备');
-      el.replaceChildren(label);
-      const hint = document.createElement('small');
-      hint.textContent = i?'↑ 跳跃　↓ 蹲 / 快落':'← → 换道';
-      hint.dataset.touch = i?'上滑跳跃 · 下滑蹲 / 快落':'左右滑动换道';
-      el.append(hint);
-    });
+    const mine=['A','B'].indexOf(role);
+    showSeats(mine,[0,1].map(i=>i===mine?ready:otherReady),'队友',[
+      {text:'← → 换道',touch:'左右滑动换道'},
+      {text:'↑ 跳跃　↓ 蹲 / 快落',touch:'上滑跳跃 · 下滑蹲 / 快落'}
+    ]);
   }
   $('mark').hidden = !!next.local || !diagnostics;
   updateStart();
   $('ready').classList.toggle('cancel',!!ready);
-  $('swap').disabled = !!(ready || otherReady || players<2 || !role);
-  $('swap').textContent = '交换角色';
-  if (ready || otherReady) {
-    const reason=document.createElement('small');
-    reason.textContent='角色已锁定';
-    $('swap').append(reason);
-  }
+  showLock(!!(ready||otherReady),players<2||!role);
   $('swap').hidden = !!next.local;
   $('ready').parentElement.hidden = !done && screen!=='ready';
   $('leave').textContent = next.local?'返回首页':'退出房间';
@@ -186,23 +171,7 @@ $('openJoin').onclick = () => {
   $('code').focus();
 };
 $('back').onclick = () => location.replace(location.pathname);
-function fitJoinForm(){
-  const viewport=window.visualViewport;
-  if (!viewport) return;
-  const inset=Math.max(0,innerHeight-viewport.height-viewport.offsetTop);
-  $('join').style.setProperty('--keyboard',inset+'px');
-}
-window.visualViewport?.addEventListener('resize',fitJoinForm);
-function paintCode(){
-  const value=$('code').value;
-  document.querySelectorAll('.digits span').forEach((box,i)=>box.textContent=value[i]??'');
-  $('enter').disabled = !validCode(value);
-}
-$('code').oninput = () => {
-  $('joinError').textContent='';
-  $('code').value = $('code').value.replace(/[^0-9]/g,'');
-  paintCode();
-};
+const paintCode=bindRoomCode();
 for (const id of ['solo','duo']) $(id).onclick=()=>{
   $('stats').hidden=true;
   client = localGame(id,$('route').value,gap,change,confirmed);
@@ -211,19 +180,7 @@ for (const id of ['solo','duo']) $(id).onclick=()=>{
 $('join').onsubmit = e => {e.preventDefault();join($('code').value)};
 $('ready').onclick = () => {info.ready?client.cancelReady():client.ready()};
 $('swap').onclick = () => client.swap();
-$('exitRun').onclick = () => {
-  $('stats').hidden = true;
-  exitPrompt.showModal();
-};
-$('stay').onclick = () => exitPrompt.close();
-$('confirmExit').onclick = () => {
-  if (!exitPrompt.open || $('exitRun').hidden) return;
-  exitPrompt.close();
-  $('leave').click();
-};
-exitPrompt.onkeydown = e => {
-  if (e.repeat && ['Enter',' '].includes(e.key)) e.preventDefault();
-};
+bindExitPrompt(()=>$('leave').click());
 $('leave').onclick = async () => {
   if ($('leave').disabled) return;
   $('leave').disabled=$('exitRun').disabled=true;
@@ -232,15 +189,7 @@ $('leave').onclick = async () => {
   await client.close();
   location.replace(location.pathname);
 };
-$('copy').onclick = async () => {
-  const url = new URL(location.pathname,location.origin);
-  url.searchParams.set('roomId',info.code);
-  try {
-    await navigator.clipboard.writeText(url.href);
-    $('share').textContent = '已复制 ✓';
-    setTimeout(()=>$('share').textContent='复制邀请链接',1800);
-  } catch { window.prompt('复制邀请链接', url.href) }
-};
+$('copy').onclick = () => copyInvite(info.code);
 $('sound').onclick = () => {
   const on=toggle();
   $('sound').setAttribute('aria-pressed',String(on));

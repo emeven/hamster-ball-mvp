@@ -55,6 +55,9 @@ export class RaceRoom {
     for(const a of this.world.attacks) a.seen=null;
     this.push(now);
   }
+  announce(seat) {
+    send(seat.ws,{type:'seat',code:this.code,token:seat.token,i:seat.i,version:protocol});
+  }
   join(ws,token,now){
     let seat=token && this.seats.find(s=>s && s.token===token);
     if(!seat) {
@@ -65,7 +68,7 @@ export class RaceRoom {
     const previous=seat.ws;
     Object.assign(seat,{ws,last:now,away:false});
     previous?.close(1000,'replaced');
-    send(ws,{type:'seat',code:this.code,token:seat.token,i:seat.i,version:protocol});
+    this.announce(seat);
     if(this.phase==='paused' && this.pair()) this.countdown(now,true);
     this.push(now);
     return seat;
@@ -96,7 +99,14 @@ export class RaceRoom {
       return;
     }
     if(m.round!==this.round || m.epoch!==this.epoch) return;
-    if(m.type==='ready' && ['lobby','result'].includes(this.phase) && this.pair()){
+    if(m.type==='swap' && this.phase==='lobby' && this.pair() && !this.seats.some(s=>s.ready)){
+      // Keep the session with its owner. Invalidate simultaneous swaps and
+      // ready clicks made against the old layout before either player starts.
+      this.epoch++;
+      this.seats.reverse();
+      this.seats.forEach((s,i)=>{s.i=i;this.announce(s);});
+      this.push(now);
+    } else if(m.type==='ready' && ['lobby','result'].includes(this.phase) && this.pair()){
       seat.ready=m.value===true;
       if(this.seats.every(s=>s.ready)) this.countdown(now);
       this.push(now);

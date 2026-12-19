@@ -145,6 +145,43 @@ test('17: loop with both fork lines and no power-ups, repeated clean laps and bo
   }
 });
 const socket=()=>({readyState:1,bufferedAmount:0,send(text){this.last=JSON.parse(text);}});
+test('race lobby swaps once per epoch, locks on ready and retains the new seat on reconnect',()=>{
+  const r=new RaceRoom('001234'),a=r.join(socket(),null,0),b=r.join(socket(),null,0);
+  const cmd=(s,type,value,epoch=r.epoch)=>r.command(s,{type,value,round:r.round,epoch},1);
+  const old=r.epoch, token=a.token;
+  r.command(b,{type:'focus',away:true},1);
+  cmd(a,'swap');
+  assert.equal(a.i,0);
+  r.command(b,{type:'focus',away:false},1);
+  cmd(a,'swap');
+  cmd(b,'swap',null,old);
+  cmd(b,'ready',true,old);
+  assert.deepEqual([a.i,b.i,b.ready],[1,0,false]);
+  assert.equal(r.seats[1],a);
+  cmd(b,'ready',true);
+  cmd(a,'swap');
+  assert.equal(a.i,1);
+  cmd(b,'ready',false);
+  cmd(b,'swap');
+  assert.equal(a.i,0);
+  cmd(a,'swap');
+  cmd(a,'ready',true);
+  cmd(b,'ready',true);
+  cmd(a,'swap');
+  assert.equal(r.phase,'countdown');
+  assert.equal(a.i,1);
+  r.advance(3002);
+  r.command(a,{type:'input',round:r.round,epoch:r.epoch,seq:1,action:'left',at:5},3006);
+  r.advance(3400);
+  assert.deepEqual(r.world.players.map(p=>p.target),[-1,0]);
+  r.remove(a,3500,false);
+  assert.equal(r.join(socket(),token,3550),a);
+  assert.equal(a.i,1);
+  r.remove(a,3600,true);
+  assert.deepEqual(r.seats,[b,null]);
+  assert.equal(r.join(socket(),null,3700).i,1);
+});
+
 test('room isolation, reverse packet order, disconnect freeze and clean retry',()=>{
   const room=new RaceRoom('123456');
   const a=room.join(socket(),null,0), b=room.join(socket(),null,0);

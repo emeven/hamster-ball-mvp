@@ -6,21 +6,37 @@ from playwright.sync_api import sync_playwright
 out=Path(os.getenv('RUNNER_OUT','/tmp/lobby'))
 out.mkdir(exist_ok=True,parents=True)
 url=os.getenv('RUNNER_URL','http://127.0.0.1:2568/v3/')+'?view=light&diag=off'
+race='/race/' in url
+live=url.startswith('https:')
+proxy=os.getenv('HTTPS_PROXY') if live else None
 with sync_playwright() as pw:
     b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_BIN','/usr/bin/chromium'),
+        proxy={'server':proxy} if proxy else None,
         args=['--disable-gpu','--disable-gpu-compositing','--disable-background-timer-throttling'])
     errors=[]
-    def visit(w,h,room='',key='roomId'):
-        p=b.new_page(viewport={'width':w,'height':h},has_touch=w<500)
+    def visit(w,h,room='',key='roomId',entry=url):
+        p=b.new_page(viewport={'width':w,'height':h},has_touch=w<500,is_mobile=w<500,ignore_https_errors=live)
         p.on('pageerror',lambda e:errors.append(str(e)))
-        p.set_default_timeout(12000)
-        p.goto(url+('&'+key+'='+room if room else ''))
+        p.set_default_timeout(60000 if live else 12000)
+        p.goto(entry+('&'+key+'='+room if room else ''))
         return p
 
     a=visit(1440,810)
     m=visit(390,844)
+    a.wait_for_selector('#create:enabled')
+    a.wait_for_function("!document.querySelector('h1').getAnimations().length")
+    a.screenshot(path=out/'desktop-home.png')
     a.click('#create')
+    a.wait_for_selector('#number:visible')
+    a.screenshot(path=out/'desktop-waiting.png')
     code=a.inner_text('#number')
+    if race and not live:
+        coop=visit(768,1024,code,entry=url.replace('/race/','/v3/'))
+        coop.wait_for_selector('#number:visible')
+        assert coop.inner_text('#number')==code and a.is_visible('#number')
+        coop.click('#leave')
+        coop.wait_for_selector('#create:enabled')
+        coop.close()
     m.wait_for_selector('#create:enabled')
     m.wait_for_function("!document.querySelector('h1').getAnimations().length")
     m.screenshot(path=out/'mobile-home.png')
@@ -32,6 +48,15 @@ with sync_playwright() as pw:
     m.fill('#code',code)
     m.screenshot(path=out/'mobile-entry.png')
     m.click('#enter')
+    if race:
+        m.tap('#swap')
+        for page,own in [(m,1),(a,2)]:
+            page.wait_for_selector(f'#seats > div:nth-child({own}) b:text("你")')
+        m.tap('#ready')
+        a.wait_for_selector('#swap:disabled')
+        assert '锁定' in a.inner_text('#swap')
+        m.tap('#ready')
+        a.wait_for_selector('#swap:enabled')
     a.click('#ready')
     m.wait_for_selector('#swap:disabled')
     for p,name in [(a,'desktop'),(m,'mobile')]:
@@ -84,10 +109,30 @@ with sync_playwright() as pw:
     fresh.screenshot(path=out/'by-link.png')
     legacy=visit(1440,810,code,'room')
     for page in [fresh,legacy]: page.wait_for_selector('#swap:enabled')
+    if race:
+        fresh.tap('#swap')
+        legacy.wait_for_selector('#seats > div:first-child b:text("你")')
     fresh.click('#ready')
     legacy.click('#ready')
     for page in [fresh,legacy]:
         page.wait_for_function("document.body.dataset.screen==='running'")
+    if race:
+        for page,index in [(fresh,'1'),(legacy,'0')]:
+            page.wait_for_selector('#game[data-player="'+index+'"]')
+        assert fresh.evaluate('''() => {
+            const rect=id=>document.getElementById(id).getBoundingClientRect();
+            return rect('exitRun').bottom<=rect('rival').top && rect('board').right<rect('sound').left;
+        }''')
+        fresh.tap('#exitRun')
+        assert fresh.evaluate("document.activeElement.id")=='stay'
+        fresh.tap('#stay')
+        assert fresh.get_attribute('body','data-screen')=='running'
+        legacy.click('#exitRun')
+        legacy.click('#confirmExit')
+        fresh.wait_for_selector('#number:visible')
+        assert fresh.inner_text('#number')==code
+        fresh.tap('#leave')
+        print('PASS swap, lock, cancel, controller identity and exit')
     print('PASS manual creation, copy, second manual, full lobby, roomId + room, start')
     b.close()
     assert not errors,errors

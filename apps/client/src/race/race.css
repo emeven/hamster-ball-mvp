@@ -1,82 +1,41 @@
-*{box-sizing:border-box}
-[hidden]{display:none!important}
-:root{font:700 16px/1.45 "Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif;color:#542508;--safe:max(12px,env(safe-area-inset-bottom));--top:max(12px,env(safe-area-inset-top));--ink:#522a16}
-body{min-height:100dvh;margin:0;overflow:hidden;user-select:none;-webkit-user-select:none;background:#312839}
-#game,#vignette,#home{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
-#vignette{background:linear-gradient(#13153599,transparent 38%,transparent 60%,#31160575 71%,#220c04f5);pointer-events:none}
-.playing #vignette{display:none}
-button,input{border:0;font:inherit;min-width:0;min-height:44px}
-button{background:linear-gradient(#21ab99,#007466);color:white;border:2px solid #87ffef;border-radius:15px;box-shadow:0 4px #00483f,0 6px 10px #41130755;font-weight:900;padding:10px 18px;cursor:pointer;text-shadow:0 1px #0004;touch-action:manipulation}
-button:enabled:hover{filter:brightness(1.08)}
-button:enabled:active{transform:translateY(3px)}
-button:disabled{opacity:.7;filter:grayscale(.6);cursor:wait}
-.gold{color:#59270b;border-color:#fff2a9;background:linear-gradient(#ffe994,#ffc444 60%,#ffab24);box-shadow:0 4px #b44b11,0 6px 12px #38160b80;text-shadow:0 1px #fffdc3}
-.text{min-height:36px;box-shadow:none;background:none;color:#fff3ce;border:none;font-size:15px}
-#tools{position:fixed;z-index:5;right:max(3%,env(safe-area-inset-right));top:var(--top);display:flex;align-items:center;background:#2d180fca;border-radius:23px;color:white}
-#tools button{border:0;box-shadow:none;background:transparent;padding:0 10px;font-size:13px;min-width:44px}
-#tools #sound{background:url(/v3/art/ui-003/icons/sound.svg) center/23px no-repeat}
-#tools #sound[aria-pressed=false]{background-image:url(/v3/art/ui-003/icons/mute.svg)}
-#latency:not(:empty){padding-left:12px;font:700 12px/1 system-ui}
-.title,nav,#panel,dialog{text-align:center}
-.title,nav,#panel{position:absolute;left:50%;translate:-50% 0}
-.title{top:max(3dvh,env(safe-area-inset-top));width:90%;display:grid;justify-items:center}
-.title img{width:clamp(116px,30dvh,300px);max-width:48vw;filter:drop-shadow(0 3px 6px #2e100660)}
-h1{margin:-.02em auto .18em;color:#fff6cc;font-size:min(10.2dvh,15vw);font-weight:1000;font-style:italic;letter-spacing:.03em;line-height:1.2;transform:rotate(-3deg);-webkit-text-stroke:.11em #692912;paint-order:stroke fill;text-shadow:0 .078em #e97f19,0 .14em #6b240f,0 .19em .16em #421009aa}
+:root{--top:max(12px,env(safe-area-inset-top))}
+#home nav .ribbon{margin-bottom:2dvh}
+#link{margin-top:10px;font-size:14px;width:100%;letter-spacing:0;user-select:text;-webkit-user-select:text}
+#stats{white-space:pre-line}
+.card{text-align:center;width:min(91vw,440px);padding:24px;border:3px solid #ffe4a0;border-radius:24px;box-shadow:0 6px #b35720,0 10px 42px #170b0b88;background:linear-gradient(135deg,#ffefc3,#fff6e0 35%,#ffe9bb);color:var(--coffee);max-height:calc(100dvh - 100px);overflow:auto}
+#panel .card{position:absolute;left:50%;top:52%;transform:translate(-50%,-50%)}
+#panel .card button,.card .gold{width:100%;margin-top:10px;font-size:18px}
+.card h2{margin:0 0 14px;font-size:clamp(21px,4dvh,30px);letter-spacing:normal}
+#raceGuide::backdrop{background:#20142490;backdrop-filter:blur(3px)}
+#raceGuide p{font-weight:600;text-align:left}
+#summary{border-block:2px dashed #ce995a;padding:12px 0;margin-bottom:16px;line-height:2;font-size:14px}
 .ribbon{display:inline-flex;align-items:center;gap:10px;background:#076f68;border:2px solid #c1fff1;border-radius:30px;color:#fff9d9;padding:.22em 1em;letter-spacing:.14em;font-size:clamp(12px,2.1dvh,20px);box-shadow:0 3px #034841}
 .ribbon:before,.ribbon:after{content:"";width:24px;height:12px;background:conic-gradient(#fff7cc 25%,transparent 0 50%,#fff7cc 0 75%,transparent 0) 0 0/12px 12px;transform:skew(-12deg)}
-nav{bottom:max(2.4dvh,var(--safe));width:min(90%,530px);color:#fffce4;text-shadow:0 2px 4px #421c09}
-nav p{margin:0 auto 1.6dvh;font-size:clamp(13px,2.3dvh,19px)}
-.pair{display:flex;justify-content:center;gap:12px}
-.pair button{flex:1}
-nav .pair button{font-size:clamp(17px,3.2dvh,26px);padding:1.4dvh 5px}
-nav .text{margin-top:.8dvh;padding-block:2px}
-#panel,dialog{width:min(91vw,420px);padding:24px;border:3px solid #ffe4a0;border-radius:24px;box-shadow:0 6px #b35720,0 10px 42px #170b0b88;background:linear-gradient(135deg,#ffefc3,#fff6e0 35%,#ffe9bb);color:var(--ink);max-height:calc(100dvh - 100px);overflow:auto}
-#panel{top:52%;translate:-50% -50%}
-dialog::backdrop,body:has(#panel:not([hidden])) #vignette{background:#20142490;backdrop-filter:blur(3px)}
-#guide p{font-weight:600;font-size:15px;text-align:left}
-h2{margin:0 0 14px;font-size:clamp(21px,4dvh,32px)}
-input{display:block;width:100%;color:#076f68;text-align:center;background:#fffefa;border:2px solid #e4b574;border-radius:12px;user-select:text;margin:14px auto}
-#code{font-size:30px;letter-spacing:.27em;padding-left:.27em}
-#number{display:block;font:900 44px/1.3 system-ui;letter-spacing:.08em;color:#007268;margin:0 auto 14px}
-#invitation,#summary{border-block:2px dashed #ce995a;padding:12px 0}
-#room button,#result button,#pause button{width:100%;margin-bottom:8px}
-#seats{margin:14px 0 0;color:#006861}
-#instructions{font-size:clamp(12px,3.7vw,14px)}
-#summary{margin-bottom:16px;line-height:2;font-size:14px}
 #verdict{margin:14px 0 0}
-#hud{pointer-events:none}
-#rival,#pace,#danger,#notice,#count{position:fixed;color:#fff4d6;text-shadow:0 1px 3px #34190094;pointer-events:none}
+#rival,#pace,#danger,#notice{position:fixed;color:#fff4d6;text-shadow:0 1px 3px #34190094;pointer-events:none}
 #rival,#pace,#danger,#notice{padding:7px 14px;background:#352014d9;border-radius:16px;text-align:center;font-size:14px}
 #rival{right:3%;top:calc(var(--top) + 100px);display:grid;gap:3px}
 #order{font-size:18px;color:#ffdb6c}
 #relative{font-size:13px}
-#pace,#notice,#danger,#count{left:50%;transform:translateX(-50%);white-space:nowrap}
+#pace,#notice,#danger{left:50%;transform:translateX(-50%);white-space:nowrap}
 #pace{bottom:var(--safe);font-variant-numeric:tabular-nums}
 #notice{bottom:13%;z-index:6}
 #danger{background:#9d2918ed;top:24%;border:2px solid #ffdc70}
-#count{top:36%;font-size:min(14vw,15dvh);font-weight:1000;color:#ffdf62;text-shadow:0 4px #943a0a,0 7px 12px #300e04}
 #safeHUD #health{right:3%;top:calc(54px + var(--top));transform:none}
 #hud #seeds{max-width:60px}
 @media(max-width:630px),(max-height:540px){
   #rival{top:calc(var(--top) + 80px);padding:5px 9px;gap:0}
   #order{font-size:14px}#relative{font-size:11px}
-  #tools{top:max(5px,env(safe-area-inset-top))}
-  #tools button{padding:0 5px}
-  #latency:not(:empty){padding-left:7px;font-size:10px}
   #safeHUD #health{top:calc(44px + var(--top))}
   #danger{top:29%;font-size:13px}
   #pace{font-size:12px;padding:6px 10px}
-  #panel,dialog{padding:16px}
+  .card{padding:16px}
 }
 @media(max-height:510px){
- .title img{display:none} .title{top:4dvh}
- nav{bottom:2px;width:60vw}nav p{display:none}
- nav .text{min-height:28px}
  #rival{right:2%;top:calc(var(--top) + 74px)}
  #pace{left:12px;transform:none;bottom:6px}
  #danger{top:8%}
 }
-@media(max-aspect-ratio:3/4){.title{top:9dvh}nav{bottom:max(6dvh,var(--safe))}}
 
 #danger[data-kind=lightning]{background:#492894ed}
 #danger[data-kind=banana]{background:#903711ed}
@@ -87,3 +46,17 @@ input{display:block;width:100%;color:#076f68;text-align:center;background:#fffef
 }
 #reload{position:fixed;top:var(--top);left:3%;font-size:13px;z-index:6}
 .economy{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+
+/* The race HUD needs the area under the hearts for the rival's position. */
+@media(max-width:440px){
+  .playing .tools #exitRun{position:static;background:none;border-radius:0;border-left:1px solid #fff6}
+  .playing .tools #net{max-width:54px}
+  .playing .tools #net:before{display:none}
+}
+@media(max-height:430px) and (orientation:landscape){
+  #panel .paper{width:min(46vw,310px);padding:10px 16px 14px;font-size:13px;gap:3px;top:50%;transform:translate(-50%,-50%);max-height:96dvh}
+  #panel .paper h2{font-size:1.5em}
+  #receipt #number{font-size:29px}
+  #receipt #copy{font-size:15px}
+  #receipt #leave{min-height:36px}
+}

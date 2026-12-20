@@ -1,10 +1,10 @@
-# 鼠鼠大逃亡 · 双鼠同球与双球竞速探索
+# 鼠鼠大逃亡 · 双球无尽生存竞速
 
-[EXP-001 双球无尽生存竞速](00-project/EXP-001.md) · DEC-041 原型研发完成，双球竞速、首页复用与单人试跑已通过制作人验收 · [06 实现与验证](06-technical/EXP-001.md) · [竞速试玩](https://squeak-out-s1.onrender.com/race/) · [合作对照](https://squeak-out-s1.onrender.com/v3/) · 主线方向待定，真机性能与跨地域弱网待验
+[EXP-001 双球无尽生存竞速](00-project/EXP-001.md) · DEC-041 原型研发完成，双球竞速、首页复用与单人试跑已通过制作人验收 · [06 实现与验证](06-technical/EXP-001.md) · [竞速试玩](https://squeak-out-s1.onrender.com/race/) · [合作历史版](https://squeak-out-s1.onrender.com/v3/) · 真机性能与跨地域弱网待验
 
-[Sprint 4 决策 DEC-032–040](00-project/decisions.md) · 仅无尽跑酷，规则导演有限干预，原主线暂缓。
+[DEC-042 竞速主线与 Sprint 4 衔接](00-project/decisions.md#dec-042双球竞速成为唯一研发主线) · 远程双球优先，保留单人试跑。合作版暂停迭代。下方合作分工、共享数值及导演旧稿仅供参考。
 
-## V0.3 三跑道联机跑酷 · Sprint 3 四区与奖励试玩，待独立回归与实机验收
+## 版本资料与设计索引
 
 - [S1-A/B 联机试玩、双端数据与已知问题](07-testing/sprint-1/README.md) · pnpm runner · 独立端口 2568
 

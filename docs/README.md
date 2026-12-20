@@ -1,6 +1,6 @@
 # 鼠鼠大逃亡 · 双鼠同球与双球竞速探索
 
-[EXP-001 双球无尽生存竞速](00-project/EXP-001.md) · DEC-041 当前优先，核心竞速版已接入 · [06 实现与验证](06-technical/EXP-001.md) · [竞速试玩](https://squeak-out-s1.onrender.com/race/) · [合作对照](https://squeak-out-s1.onrender.com/v3/) · 待双设备实玩
+[EXP-001 双球无尽生存竞速](00-project/EXP-001.md) · DEC-041 原型研发完成，双球竞速、首页复用与单人试跑已通过制作人验收 · [06 实现与验证](06-technical/EXP-001.md) · [竞速试玩](https://squeak-out-s1.onrender.com/race/) · [合作对照](https://squeak-out-s1.onrender.com/v3/) · 主线方向待定，真机性能与跨地域弱网待验
 
 [Sprint 4 决策 DEC-032–040](00-project/decisions.md) · 仅无尽跑酷，规则导演有限干预，原主线暂缓。
 
